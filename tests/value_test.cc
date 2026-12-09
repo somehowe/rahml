@@ -2,6 +2,9 @@ import rahml;
 import <cassert>;
 import <iostream>;
 import <cmath>;
+import <random>;
+import <stdexcept>;
+import <vector>;
 
 using rahml::Value;
 
@@ -362,5 +365,36 @@ int main() {
         assert(std::abs(estimate - 5.0) < 1e-6);
         // make sure it aligns with x.grad:
         assert(std::abs(x.grad() - estimate) < 1e-6);
+    }
+
+    {
+        std::mt19937 rng{42};
+        // takes in 2 inputs and produes one output
+        rahml::Linear layer{2, 1, rng};
+        rahml::Module &model = layer;
+        auto p = model.parameters();
+        assert(p.size() == 3); // including the bias
+        p[0].set_data(4.0);
+        p[1].set_data(-1.0);
+        p[2].set_data(5.0);
+        std::vector<Value> x{Value{2.0}, Value{3.0}};
+        auto y = model.forward(x);
+        assert(y.size() == 1);
+        assert(y[0].data() == 10.0);
+        y[0].backward();
+        // y[0] = p[0] * Value{2.0} + p[1] * Value{3.0} + p[2]
+        assert(p[0].grad() == 2.0);
+        assert(p[1].grad() == 3.0);
+        assert(p[2].grad() == 1.0);
+        assert(x[0].grad() == 4.0);
+        assert(x[1].grad() == -1.0);
+        p[2].set_data(6.0);
+        assert(model.forward(x)[0].data() == y[0].data() + 1);
+        try {
+            model.forward({Value{2.0}}); // only one input
+            assert(false && "Linear should reject a missing input");
+        } catch (const std::invalid_argument&) {
+            // expected
+        }
     }
 }

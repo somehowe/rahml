@@ -52,18 +52,23 @@ Value operator/(double number, const Value &value);
 
 class Module {
 protected:
-    Module() = default;
+    Module() = default; // b/c implicity called when children constructed
+    // don't allow people to create layers that could share all the weight nodes 
     Module(const Module&) = delete;
     Module &operator=(const Module&) = delete;
+
+    // moving fine though because then we would transfer ownership of neurons
     Module(Module&&) = default;
     Module &operator=(Module&&) = default;
 public:
     virtual ~Module() = default;
     virtual std::vector<Value> forward(const std::vector<Value> &inputs) = 0;
-    virtual std::vector<Value>  parameters() const = 0;
+    virtual std::vector<Value> parameters() const = 0;
 };
 
 class Linear final : public Module {
+    // start weights randomly so they can learn different features, they will
+    // get different feedback right away
     struct Neuron {
         std::vector<Value> weights;
         Value bias{0.0};
@@ -71,8 +76,14 @@ class Linear final : public Module {
     std::vector<Neuron> neurons_;
 public:
     Linear(int input_count, int output_count, std::mt19937 &rng);
+    // forward borrows vector of inputs, 
+    //   creates prediction and gives it as vector of outputs
     std::vector<Value> forward(const std::vector<Value> &inputs) override;
+    // get all the parameters as a list including weights and biases
+    // note: even with const though we will still be able to change weights
+    //       since it is one level deeper essentially
     std::vector<Value> parameters() const override;
 };
+
 }
 
