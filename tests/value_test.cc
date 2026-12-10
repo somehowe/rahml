@@ -2,8 +2,31 @@ import rahml;
 import <cassert>;
 import <iostream>;
 import <cmath>;
+import <random>;
+import <stdexcept>;
+import <vector>;
 
 using rahml::Value;
+
+// test the shared weight case
+class Scale final : public rahml::Module {
+    Value factor_;
+
+public:
+    // we copy this over because we want to keep alive the node by adding one
+    // more to the shared pointer.
+    explicit Scale(const Value& factor) : factor_{factor} {}
+
+    std::vector<Value> forward(const std::vector<Value>& inputs) override {
+        std::vector<Value> outputs;
+        for (const Value& x : inputs) {
+            outputs.push_back(x * factor_);
+        }
+        return outputs;
+    }
+
+    std::vector<Value> parameters() const override { return {factor_}; }
+};
 
 int main() {
     Value a{3.0};
@@ -362,5 +385,149 @@ int main() {
         assert(std::abs(estimate - 5.0) < 1e-6);
         // make sure it aligns with x.grad:
         assert(std::abs(x.grad() - estimate) < 1e-6);
+    }
+
+    {
+        std::mt19937 rng{42};
+        // takes in 2 inputs and produes one output
+        rahml::Linear layer{2, 1, rng};
+        rahml::Module &model = layer;
+        auto p = model.parameters();
+        assert(p.size() == 3); // including the bias
+        p[0].set_data(4.0);
+        p[1].set_data(-1.0);
+        p[2].set_data(5.0);
+        std::vector<Value> x{Value{2.0}, Value{3.0}};
+        auto y = model.forward(x);
+        assert(y.size() == 1);
+        assert(y[0].data() == 10.0);
+        y[0].backward();
+        // y[0] = p[0] * Value{2.0} + p[1] * Value{3.0} + p[2]
+        assert(p[0].grad() == 2.0);
+        assert(p[1].grad() == 3.0);
+        assert(p[2].grad() == 1.0);
+        assert(x[0].grad() == 4.0);
+        assert(x[1].grad() == -1.0);
+        p[2].set_data(6.0);
+        assert(model.forward(x)[0].data() == y[0].data() + 1);
+        try {
+            model.forward({Value{2.0}}); // only one input
+            assert(false && "Linear should reject a missing input");
+        } catch (const std::invalid_argument&) {
+            // expected
+        }
+    }
+    // try two neurons as well
+    {
+        std::mt19937 rng{42};
+        rahml::Linear layer{3, 2, rng};
+        auto p = layer.parameters();
+
+        // Each neuron contributes its three weights, then its bias.
+        const std::vector<double> initial{1, 2, 3, 7, 4, 5, 6, 8};
+        assert(p.size() == initial.size());
+        for (std::size_t i = 0; i < p.size(); ++i) {
+            p[i].set_data(initial[i]);
+        }
+
+        std::vector<Value> x{Value{2}, Value{3}, Value{-1}};
+        auto y = layer.forward(x);
+        assert(y.size() == 2);
+        assert(y[0].data() == 12);
+        assert(y[1].data() == 25);
+
+        Value score = y[0] + 2.0 * y[1];
+        assert(score.data() == 62);
+        score.backward();
+
+        const std::vector<double> expected{2, 3, -1, 1, 4, 6, -2, 2};
+        for (std::size_t i = 0; i < p.size(); ++i) {
+            assert(p[i].grad() == expected[i]);
+        }
+
+        assert(x[0].grad() == 9);
+        assert(x[1].grad() == 12);
+        assert(x[2].grad() == 15);
+    }
+    // test the tanh layer
+    {
+        rahml::Tanh activation;
+        std::vector<Value> x{Value{0.0}, Value{1.0}};
+        auto y = activation.forward(x);
+
+        const double t = std::tanh(1.0);
+        assert(activation.parameters().empty());
+        assert(y.size() == 2);
+        assert(y[0].data() == 0.0);
+        assert(std::abs(y[1].data() - t) < 1e-9);
+
+        (y[0] + 2.0 * y[1]).backward();
+        assert(x[0].grad() == 1.0);
+        // the derivative of tanh is 1 - tanh^2(x)
+        assert(std::abs(x[1].grad() - 2.0 * (1.0 - t * t)) < 1e-9);
+    }
+
+    {
+        std::mt19937 rng{42};
+        rahml::Sequential model;
+
+        auto& block = model.emplace<rahml::Sequential>();
+        auto& first = block.emplace<rahml::Linear>(1, 1, rng);
+        auto& activation = block.emplace<rahml::Tanh>();
+        auto& last = model.emplace<rahml::Linear>(1, 1, rng);
+        // 3 * tanh(2x - 1) + 4
+        auto p = model.parameters();
+        assert(p.size() == 4);
+        p[0].set_data(2.0);   // first weight
+        p[1].set_data(-1.0);  // first bias
+        p[2].set_data(3.0);   // last weight
+        p[3].set_data(4.0);   // last bias
+
+        Value x{1.0};
+        // do the old way
+        auto manual = last.forward(activation.forward(first.forward({x})));
+        // use our sequential
+        auto y = model.forward({x});
+
+        const double t = std::tanh(1.0); // output of activation since we do tanh(2 - 1)
+        const double q = 1.0 - t * t; // slope of the activation
+
+        // make sure we get the right end value
+        assert(y.size() == 1);
+        assert(std::abs(y[0].data() - manual[0].data()) < 1e-9);
+        assert(std::abs(y[0].data() - (3.0 * t + 4.0)) < 1e-9);
+
+        // make sure grads were right
+        y[0].backward();
+        assert(std::abs(x.grad() - 6.0 * q) < 1e-9);
+        assert(std::abs(p[0].grad() - 3.0 * q) < 1e-9);
+        assert(std::abs(p[1].grad() - 3.0 * q) < 1e-9);
+        assert(std::abs(p[2].grad() - t) < 1e-9);
+        assert(p[3].grad() == 1.0);
+    }
+    // test the shared weight case
+    {
+        Value a{3.0}, b{3.0};
+        rahml::Sequential model;
+
+        model.emplace<Scale>(a);
+        auto& block = model.emplace<rahml::Sequential>();
+        block.emplace<Scale>(a);
+        block.emplace<Scale>(b);
+        // x * a * a * b
+
+        auto p = model.parameters();
+        assert(p.size() == 2); // not 3 because a is the same in both
+
+        p[0].set_data(4.0);
+        assert(a.data() == 4.0 && b.data() == 3.0);
+        p[1].set_data(5.0);
+        assert(b.data() == 5.0);
+
+        // 2 * a^2 * b
+        auto y = model.forward({Value{2.0}});
+        assert(y[0].data() == 160.0);
+        y[0].backward();
+        assert(a.grad() == 80.0 && b.grad() == 32.0);
     }
 }
