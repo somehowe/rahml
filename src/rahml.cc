@@ -118,5 +118,37 @@ public:
     std::vector<Value> parameters() const override;
 };
 
+// How bad is our prediction?
+class Loss {
+public:
+    virtual ~Loss() = default;
+    virtual Value evaluate(const std::vector<Value> &predictions,
+                           const std::vector<double> &targets) const = 0;
+};
+
+class MeanSquaredError final : public Loss {
+public:
+    Value evaluate(const std::vector<Value> &predictions,
+                           const std::vector<double> &targets) const override;
+};
+
+// How should we update our weights?
+class Optimizer {
+public:
+    virtual ~Optimizer() = default;
+    virtual void zero_grad() = 0;
+    virtual void step() = 0;
+};
+
+class SGD final : public Optimizer {
+    std::vector<Value> parameters_;
+    double learning_rate_;
+
+public:
+    SGD(std::vector<Value> parameters, double learning_rate);
+    void zero_grad() override;
+    void step() override;
+};
+
 }
 

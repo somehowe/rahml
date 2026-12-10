@@ -530,4 +530,35 @@ int main() {
         y[0].backward();
         assert(a.grad() == 80.0 && b.grad() == 32.0);
     }
+    // test loss function mse
+    {
+        rahml::MeanSquaredError mse;
+        std::vector<Value> predictions{Value{2.0}, Value{4.0}};
+        Value loss = mse.evaluate(predictions, {1.0, 1.0});
+
+        assert(loss.data() == 5.0);
+        loss.backward();
+        assert(predictions[0].grad() == 1.0);
+        assert(predictions[1].grad() == 3.0);
+    }
+    // test our optimizer
+    {
+        // one that isn't used in the loss calcuation
+        // if optimizer doesn't clear old gradients then it will get updated
+        Value w{2.0}, unused{3.0};
+        rahml::SGD optimizer{{w, unused}, 0.1};
+
+        (unused * unused).backward();
+        assert(unused.grad() == 6.0);
+
+        optimizer.zero_grad();
+        (w * w).backward();
+        // make sure that zero_grad actually zero'd the grad
+        assert(w.grad() == 4.0 && unused.grad() == 0.0);
+
+        optimizer.step();
+        //  w.data() = w.data() - 0.1 * 4.0
+        assert(std::abs(w.data() - 1.6) < 1e-9);
+        assert(unused.data() == 3.0);
+    }
 }

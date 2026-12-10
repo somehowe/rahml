@@ -1,7 +1,7 @@
 CXX := g++-15.2.0
 CXXFLAGS := -std=c++20 -fmodules-ts -Wall -Wextra -Wpedantic -g
 
-RAHML_OBJS := build/rahml.o build/autograd.o build/layers.o
+RAHML_OBJS := build/rahml.o build/autograd.o build/layers.o build/training.o
 
 .PHONY: all run clean test regression
 
@@ -23,6 +23,9 @@ build/autograd.o: src/autograd.cc build/rahml.o
 	$(CXX) $(CXXFLAGS) -c src/autograd.cc -o build/autograd.o
 
 build/layers.o: src/layers.cc build/rahml.o
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+build/training.o: src/training.cc build/rahml.o
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 build/demo: examples/demo.cc $(RAHML_OBJS)
