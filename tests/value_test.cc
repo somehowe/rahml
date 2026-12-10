@@ -397,4 +397,35 @@ int main() {
             // expected
         }
     }
+    {
+        std::mt19937 rng{42};
+        rahml::Linear layer{3, 2, rng};
+        auto p = layer.parameters();
+
+        // Each neuron contributes its three weights, then its bias.
+        const std::vector<double> initial{1, 2, 3, 7, 4, 5, 6, 8};
+        assert(p.size() == initial.size());
+        for (std::size_t i = 0; i < p.size(); ++i) {
+            p[i].set_data(initial[i]);
+        }
+
+        std::vector<Value> x{Value{2}, Value{3}, Value{-1}};
+        auto y = layer.forward(x);
+        assert(y.size() == 2);
+        assert(y[0].data() == 12);
+        assert(y[1].data() == 25);
+
+        Value score = y[0] + 2.0 * y[1];
+        assert(score.data() == 62);
+        score.backward();
+
+        const std::vector<double> expected{2, 3, -1, 1, 4, 6, -2, 2};
+        for (std::size_t i = 0; i < p.size(); ++i) {
+            assert(p[i].grad() == expected[i]);
+        }
+
+        assert(x[0].grad() == 9);
+        assert(x[1].grad() == 12);
+        assert(x[2].grad() == 15);
+    }
 }
