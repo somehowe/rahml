@@ -85,5 +85,13 @@ public:
     std::vector<Value> parameters() const override;
 };
 
+// our non-linear function
+class Tanh final : public Module {
+public:
+    std::vector<Value> forward(const std::vector<Value>& inputs) override;
+    // there are no parameters
+    std::vector<Value> parameters() const override { return {}; }
+};
+
 }
 

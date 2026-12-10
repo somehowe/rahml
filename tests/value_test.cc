@@ -397,6 +397,7 @@ int main() {
             // expected
         }
     }
+    // try two neurons as well
     {
         std::mt19937 rng{42};
         rahml::Linear layer{3, 2, rng};
@@ -427,5 +428,22 @@ int main() {
         assert(x[0].grad() == 9);
         assert(x[1].grad() == 12);
         assert(x[2].grad() == 15);
+    }
+    // test the tanh layer
+    {
+        rahml::Tanh activation;
+        std::vector<Value> x{Value{0.0}, Value{1.0}};
+        auto y = activation.forward(x);
+
+        const double t = std::tanh(1.0);
+        assert(activation.parameters().empty());
+        assert(y.size() == 2);
+        assert(y[0].data() == 0.0);
+        assert(std::abs(y[1].data() - t) < 1e-9);
+
+        (y[0] + 2.0 * y[1]).backward();
+        assert(x[0].grad() == 1.0);
+        // the derivative of tanh is 1 - tanh^2(x)
+        assert(std::abs(x[1].grad() - 2.0 * (1.0 - t * t)) < 1e-9);
     }
 }
