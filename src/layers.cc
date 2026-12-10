@@ -4,6 +4,7 @@ import <cstddef>;
 import <random>;
 import <stdexcept>;
 import <vector>;
+import <unordered_set>;
 
 namespace rahml {
 
@@ -65,6 +66,32 @@ std::vector<Value> Tanh::forward(const std::vector<Value>& inputs) {
         outputs.push_back(input.tanh());
     }
     return outputs;
+}
+
+std::vector<Value> Sequential::forward(const std::vector<Value> &inputs) {
+    // pass the inputs through all the layers and return output
+    std::vector<Value> current = inputs;
+    for (const auto &layer : layers_) {
+        current = layer->forward(current);
+    }
+    return current;
+}
+
+std::vector<Value> Sequential::parameters() const {
+    std::vector<Value> result;
+    std::unordered_set<const Node*> seen;
+
+    for (const auto& layer : layers_) {
+        for (const Value& p : layer->parameters()) {
+            // if first time I have seen node add it
+            // p.node.get() will just get the address of the node
+            if (seen.insert(p.node.get()).second) {
+                result.push_back(p);
+            }
+        }
+    }
+
+    return result;
 }
 
 } // namespace rahml

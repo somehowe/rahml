@@ -8,6 +8,26 @@ import <vector>;
 
 using rahml::Value;
 
+// test the shared weight case
+class Scale final : public rahml::Module {
+    Value factor_;
+
+public:
+    // we copy this over because we want to keep alive the node by adding one
+    // more to the shared pointer.
+    explicit Scale(const Value& factor) : factor_{factor} {}
+
+    std::vector<Value> forward(const std::vector<Value>& inputs) override {
+        std::vector<Value> outputs;
+        for (const Value& x : inputs) {
+            outputs.push_back(x * factor_);
+        }
+        return outputs;
+    }
+
+    std::vector<Value> parameters() const override { return {factor_}; }
+};
+
 int main() {
     Value a{3.0};
     Value b{2.0};
@@ -445,5 +465,69 @@ int main() {
         assert(x[0].grad() == 1.0);
         // the derivative of tanh is 1 - tanh^2(x)
         assert(std::abs(x[1].grad() - 2.0 * (1.0 - t * t)) < 1e-9);
+    }
+
+    {
+        std::mt19937 rng{42};
+        rahml::Sequential model;
+
+        auto& block = model.emplace<rahml::Sequential>();
+        auto& first = block.emplace<rahml::Linear>(1, 1, rng);
+        auto& activation = block.emplace<rahml::Tanh>();
+        auto& last = model.emplace<rahml::Linear>(1, 1, rng);
+        // 3 * tanh(2x - 1) + 4
+        auto p = model.parameters();
+        assert(p.size() == 4);
+        p[0].set_data(2.0);   // first weight
+        p[1].set_data(-1.0);  // first bias
+        p[2].set_data(3.0);   // last weight
+        p[3].set_data(4.0);   // last bias
+
+        Value x{1.0};
+        // do the old way
+        auto manual = last.forward(activation.forward(first.forward({x})));
+        // use our sequential
+        auto y = model.forward({x});
+
+        const double t = std::tanh(1.0); // output of activation since we do tanh(2 - 1)
+        const double q = 1.0 - t * t; // slope of the activation
+
+        // make sure we get the right end value
+        assert(y.size() == 1);
+        assert(std::abs(y[0].data() - manual[0].data()) < 1e-9);
+        assert(std::abs(y[0].data() - (3.0 * t + 4.0)) < 1e-9);
+
+        // make sure grads were right
+        y[0].backward();
+        assert(std::abs(x.grad() - 6.0 * q) < 1e-9);
+        assert(std::abs(p[0].grad() - 3.0 * q) < 1e-9);
+        assert(std::abs(p[1].grad() - 3.0 * q) < 1e-9);
+        assert(std::abs(p[2].grad() - t) < 1e-9);
+        assert(p[3].grad() == 1.0);
+    }
+    // test the shared weight case
+    {
+        Value a{3.0}, b{3.0};
+        rahml::Sequential model;
+
+        model.emplace<Scale>(a);
+        auto& block = model.emplace<rahml::Sequential>();
+        block.emplace<Scale>(a);
+        block.emplace<Scale>(b);
+        // x * a * a * b
+
+        auto p = model.parameters();
+        assert(p.size() == 2); // not 3 because a is the same in both
+
+        p[0].set_data(4.0);
+        assert(a.data() == 4.0 && b.data() == 3.0);
+        p[1].set_data(5.0);
+        assert(b.data() == 5.0);
+
+        // 2 * a^2 * b
+        auto y = model.forward({Value{2.0}});
+        assert(y[0].data() == 160.0);
+        y[0].backward();
+        assert(a.grad() == 80.0 && b.grad() == 32.0);
     }
 }

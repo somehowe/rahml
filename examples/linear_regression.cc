@@ -11,7 +11,8 @@ int main() {
     const std::vector<double> xs{-2.0, -1.0, 0.0, 1.0, 2.0};
 
     std::mt19937 rng{42};
-    rahml::Linear model{1, 1, rng};
+    rahml::Sequential model;
+    model.emplace<rahml::Linear>(1, 1, rng);
     auto parameters = model.parameters();
     assert(parameters.size() == 2);
     Value &w = parameters[0];

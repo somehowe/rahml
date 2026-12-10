@@ -3,6 +3,7 @@ export module rahml;
 import <memory>; // for shared ptrs
 import <random>;
 import <vector>;
+import <utility>;
 
 struct Node;
 
@@ -15,6 +16,9 @@ double central_difference(const Function &f, double x) {
 }
 
 class Value {
+    // we need access to the actual pointers so we can know if it is the same
+    //   parameter, so we can give only unique parameters bac
+    friend class Sequential;
     std::shared_ptr<Node> node; // multiple could point, Ex:
     /*
     z = x * y; 
@@ -91,6 +95,27 @@ public:
     std::vector<Value> forward(const std::vector<Value>& inputs) override;
     // there are no parameters
     std::vector<Value> parameters() const override { return {}; }
+};
+
+// lets us treat a sequence of layers as one
+// note: that a sequential can actually contain another sequential
+class Sequential final : public Module {
+    std::vector<std::unique_ptr<Module>> layers_;
+
+public:
+    // ex. model.emplace<rahml::Linear>(2, 3, rng);
+    // it can take arbitrary layer and arbitrary number of arguments
+    template <typename Layer, typename... Args>
+    Layer& emplace(Args&&... args) {
+        // perfect forwarding, passes on the l/rvalue type to Layer
+        auto layer = std::make_unique<Layer>(std::forward<Args>(args)...);
+        Layer &added = *layer;
+        layers_.push_back(std::move(layer));
+        return added;
+    }
+
+    std::vector<Value> forward(const std::vector<Value>& inputs) override;
+    std::vector<Value> parameters() const override;
 };
 
 }
