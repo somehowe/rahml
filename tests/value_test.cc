@@ -628,6 +628,9 @@ int main() {
         const double epoch_loss = trainer.train_epoch(data, 2, rng);
 
         assert(model.seen == expected_order);
+        // Every target is 1, so L(b) = (b - 1)^2 and its gradient is 2 * (b - 1).
+        // SGD updates b to b - 0.25 * 2 * (b - 1), giving 0 -> 0.5 -> 0.75 -> 0.875.
+        // With batch sizes 2, 2, 1, mean loss = (2*1 + 2*0.25 + 1*0.0625) / 5 = 0.5125.
         assert(std::abs(model.bias.data() - 0.875) < 1e-9);
         assert(std::abs(epoch_loss - 0.5125) < 1e-9);
     }
