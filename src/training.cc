@@ -5,6 +5,9 @@ import <cstddef>;
 import <stdexcept>;
 import <utility>;
 import <vector>;
+import <algorithm>;
+import <random>;
+import <span>;
 
 namespace rahml {
 
@@ -53,6 +56,10 @@ void SGD::step() {
 }
 
 double Trainer::train_batch(const std::vector<Example> &batch) {
+    return train_batch_view(batch);
+}
+
+double Trainer::train_batch_view(std::span<const Example> batch) {
     if (batch.empty()) {
         throw std::invalid_argument{
             "train_batch requires at least one example"
@@ -76,6 +83,41 @@ double Trainer::train_batch(const std::vector<Example> &batch) {
     optimizer_.step();
 
     return loss_before_update;
+}
+
+// go through the batches in the specified batch size 
+//   through their data in random order
+// doing a smaller batch size will let them use less memory, and it will
+//   also give earlier feedback to our weights
+double Trainer::train_epoch(std::vector<Example>& data,
+                            std::size_t batch_size,
+                            std::mt19937& rng) {
+    if (data.empty() || batch_size == 0) {
+        throw std::invalid_argument{
+            "train_epoch requires data and a positive batch size"
+        };
+    }
+
+    std::shuffle(data.begin(), data.end(), rng); // rearranges examples
+    // in the vector into a random order
+
+    std::span<const Example> remaining{data};
+    double total_loss = 0.0;
+
+    // go through all the batches choosing the ramining size if not enough
+    // left to create one
+    while (!remaining.empty()) {
+        const auto count = std::min(batch_size, remaining.size());
+        const auto batch = remaining.first(count);
+
+        const double batch_mean = train_batch_view(batch);
+        total_loss += batch_mean * static_cast<double>(count);
+
+        remaining = remaining.subspan(count);
+    }
+
+    // return the epoch mean
+    return total_loss / static_cast<double>(data.size());
 }
 
 } // namespace rahml

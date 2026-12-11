@@ -4,6 +4,8 @@ import <memory>; // for shared ptrs
 import <random>;
 import <vector>;
 import <utility>;
+import <cstddef>;
+import <span>;
 
 struct Node;
 
@@ -154,18 +156,21 @@ public:
 struct Example {
     std::vector<double> inputs;
     std::vector<double> targets;
-};
+    };
 
 class Trainer {
     Module &model_; // ex. sequential, it helps us make predictions
     const Loss &loss_; // measures prediction error
     Optimizer &optimizer_; // update parameters
 
+    double train_batch_view(std::span<const Example> batch);
 public:
     Trainer(Module &model, Loss &loss, Optimizer &optimizer)
         : model_{model}, loss_{loss}, optimizer_{optimizer} {}
 
     double train_batch(const std::vector<Example> &batch);
+    double train_epoch(std::vector<Example> &data, std::size_t batch_size,
+                       std::mt19937 &rng);
 };
 
 }

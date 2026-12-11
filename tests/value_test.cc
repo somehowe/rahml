@@ -5,8 +5,24 @@ import <cmath>;
 import <random>;
 import <stdexcept>;
 import <vector>;
+import <algorithm>;
 
 using rahml::Value;
+
+class RecordingBias final : public rahml::Module {
+public:
+    Value bias{0.0};
+    std::vector<double> seen;
+
+    std::vector<Value> forward(const std::vector<Value>& inputs) override {
+        seen.push_back(inputs.at(0).data());
+        return {bias};
+    }
+
+    std::vector<Value> parameters() const override {
+        return {bias};
+    }
+};
 
 // test the shared weight case
 class Scale final : public rahml::Module {
@@ -586,5 +602,33 @@ int main() {
 
         const double second = trainer.train_batch(batch);
         assert(std::abs(second - 0.32) < 1e-9);
+    }
+
+    // test my epoch function
+    {
+        // the model only needs to learn one number
+        RecordingBias model;
+        rahml::MeanSquaredError loss;
+        rahml::SGD optimizer{model.parameters(), 0.25};
+        rahml::Trainer trainer{model, loss, optimizer};
+
+        std::vector<rahml::Example> data{
+            {{0.0}, {1.0}},
+            {{1.0}, {1.0}},
+            {{2.0}, {1.0}},
+            {{3.0}, {1.0}},
+            {{4.0}, {1.0}}
+        };
+
+        std::vector<double> expected_order{0, 1, 2, 3, 4};
+        std::mt19937 expected_rng{42};
+        std::shuffle(expected_order.begin(), expected_order.end(), expected_rng);
+
+        std::mt19937 rng{42};
+        const double epoch_loss = trainer.train_epoch(data, 2, rng);
+
+        assert(model.seen == expected_order);
+        assert(std::abs(model.bias.data() - 0.875) < 1e-9);
+        assert(std::abs(epoch_loss - 0.5125) < 1e-9);
     }
 }
