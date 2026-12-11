@@ -530,4 +530,61 @@ int main() {
         y[0].backward();
         assert(a.grad() == 80.0 && b.grad() == 32.0);
     }
+    // test loss function mse
+    {
+        rahml::MeanSquaredError mse;
+        std::vector<Value> predictions{Value{2.0}, Value{4.0}};
+        Value loss = mse.evaluate(predictions, {1.0, 1.0});
+
+        assert(loss.data() == 5.0);
+        loss.backward();
+        assert(predictions[0].grad() == 1.0);
+        assert(predictions[1].grad() == 3.0);
+    }
+    // test our optimizer
+    {
+        // one that isn't used in the loss calcuation
+        // if optimizer doesn't clear old gradients then it will get updated
+        Value w{2.0}, unused{3.0};
+        rahml::SGD optimizer{{w, unused}, 0.1};
+
+        (unused * unused).backward();
+        assert(unused.grad() == 6.0);
+
+        optimizer.zero_grad();
+        (w * w).backward();
+        // make sure that zero_grad actually zero'd the grad
+        assert(w.grad() == 4.0 && unused.grad() == 0.0);
+
+        optimizer.step();
+        //  w.data() = w.data() - 0.1 * 4.0
+        assert(std::abs(w.data() - 1.6) < 1e-9);
+        assert(unused.data() == 3.0);
+    }
+    // check to make sure trainer works:
+    {
+        std::mt19937 rng{42};
+        // y = mx + b
+        rahml::Linear model{1, 1, rng};
+        auto p = model.parameters();
+        p[0].set_data(0.0);
+        p[1].set_data(0.0);
+
+        rahml::MeanSquaredError loss;
+        rahml::SGD optimizer{p, 0.1};
+        rahml::Trainer trainer{model, loss, optimizer};
+        const std::vector<rahml::Example> batch{
+            {{1.0}, {2.0}},
+            {{3.0}, {4.0}}
+        };
+
+        // first is how much loss there was before the update
+        const double first = trainer.train_batch(batch);
+        assert(std::abs(first - 10.0) < 1e-9);
+        assert(std::abs(p[0].data() - 1.4) < 1e-9);
+        assert(std::abs(p[1].data() - 0.6) < 1e-9);
+
+        const double second = trainer.train_batch(batch);
+        assert(std::abs(second - 0.32) < 1e-9);
+    }
 }

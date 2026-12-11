@@ -118,5 +118,55 @@ public:
     std::vector<Value> parameters() const override;
 };
 
+// How bad is our prediction?
+class Loss {
+public:
+    virtual ~Loss() = default;
+    virtual Value evaluate(const std::vector<Value> &predictions,
+                           const std::vector<double> &targets) const = 0;
+};
+
+class MeanSquaredError final : public Loss {
+public:
+    Value evaluate(const std::vector<Value> &predictions,
+                           const std::vector<double> &targets) const override;
+};
+
+// How should we update our weights?
+class Optimizer {
+public:
+    virtual ~Optimizer() = default;
+    virtual void zero_grad() = 0;
+    virtual void step() = 0;
+};
+
+class SGD final : public Optimizer {
+    std::vector<Value> parameters_;
+    double learning_rate_;
+
+public:
+    SGD(std::vector<Value> parameters, double learning_rate);
+    void zero_grad() override;
+    void step() override;
+};
+
+// vector because we could have n inputs to n targets, we don't know
+struct Example {
+    std::vector<double> inputs;
+    std::vector<double> targets;
+};
+
+class Trainer {
+    Module &model_; // ex. sequential, it helps us make predictions
+    const Loss &loss_; // measures prediction error
+    Optimizer &optimizer_; // update parameters
+
+public:
+    Trainer(Module &model, Loss &loss, Optimizer &optimizer)
+        : model_{model}, loss_{loss}, optimizer_{optimizer} {}
+
+    double train_batch(const std::vector<Example> &batch);
+};
+
 }
 
