@@ -3,15 +3,27 @@ import <iostream>;
 import <vector>;
 import <cassert>;
 import <random>;
+import <fstream>;
+import <stdexcept>;
 
 using rahml::Value;
 
 int main() {
     // we are trying to get our model to predict y = 2x + 1
-    const std::vector<double> xs{-2.0, -1.0, 0.0, 1.0, 2.0};
+    std::ifstream file{"examples/linear_regression.csv"}; // RAII, no file.close() needed
+    if (!file) {
+        std::cerr << "Could not open examples/linear_regression.csv\n";
+        return 1;
+    }
+
     std::vector<rahml::Example> data;
-    for (double x : xs) {
-        data.push_back({{x}, {2.0 * x + 1.0}});
+    // data will now be the examples that we can use 
+    try {
+        // each row has one input x and one target y
+        data = rahml::load_csv(file, 1, 1);
+    } catch (const std::runtime_error &error) {
+        std::cerr << error.what() << '\n';
+        return 1;
     }
 
     std::mt19937 rng{42};
