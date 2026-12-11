@@ -52,4 +52,30 @@ void SGD::step() {
     }
 }
 
+double Trainer::train_batch(const std::vector<Example> &batch) {
+    if (batch.empty()) {
+        throw std::invalid_argument{
+            "train_batch requires at least one example"
+        };
+    }
+
+    Value total{0.0};
+    for (const Example& example : batch) {
+        std::vector<Value> inputs(example.inputs.begin(), example.inputs.end());
+        auto predictions = model_.forward(inputs);
+        // what is the loss across all the examples?
+        total = total + loss_.evaluate(predictions, example.targets);
+    }
+
+    Value mean = total / static_cast<double>(batch.size());
+    const double loss_before_update = mean.data();
+
+    optimizer_.zero_grad(); // make sure we don't have any leftover grads
+    mean.backward();
+    // improve the weights based on the grads
+    optimizer_.step();
+
+    return loss_before_update;
+}
+
 } // namespace rahml

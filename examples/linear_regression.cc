@@ -9,6 +9,10 @@ using rahml::Value;
 int main() {
     // we are trying to get our model to predict y = 2x + 1
     const std::vector<double> xs{-2.0, -1.0, 0.0, 1.0, 2.0};
+    std::vector<rahml::Example> data;
+    for (double x : xs) {
+        data.push_back({{x}, {2.0 * x + 1.0}});
+    }
 
     std::mt19937 rng{42};
     rahml::Sequential model;
@@ -19,28 +23,19 @@ int main() {
     Value &b = parameters[1];
     w.set_data(0.0);
     b.set_data(0.0);
-
-    const double learning_rate = 0.1;
+    
+    rahml::MeanSquaredError loss;
+    rahml::SGD optimizer{parameters, 0.1};
+    rahml::Trainer trainer{model, loss, optimizer};
 
     for (int step = 0; step < 100; ++step) {
-        Value total_loss{0.0};
-        for (double x_num : xs) {
-            Value x{x_num};
-            Value target{2.0 * x_num + 1.0};
-            Value prediction = model.forward({x})[0];
-            Value error = prediction - target;
-            total_loss = total_loss + error * error; // add it on to running sum
-        }
-        // loss is the mean squared error
-        Value loss = total_loss / Value{static_cast<double>(xs.size())};
-        loss.backward(); // run backprop
+        const double old_w = w.data();
+        const double old_b = b.data();
+        const double batch_loss = trainer.train_batch(data);
+
         if (step % 10 == 0) {
-            std::cout << "step = " << step << ", loss = " << loss.data() <<
-            ", w = " << w.data() << ", b = " << b.data() << "\n";
-        }
-        for (Value &parameter : parameters) {
-            parameter.set_data(parameter.data() -
-                learning_rate * parameter.grad());
+            std::cout << "step = " << step << ", loss = " << batch_loss
+                    << ", w = " << old_w << ", b = " << old_b << '\n';
         }
     }
     std::cout << "learned w = " << w.data() << '\n';
