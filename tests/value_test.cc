@@ -6,6 +6,8 @@ import <random>;
 import <stdexcept>;
 import <vector>;
 import <algorithm>;
+import <sstream>;
+import <string>;
 
 using rahml::Value;
 
@@ -633,5 +635,83 @@ int main() {
         // With batch sizes 2, 2, 1, mean loss = (2*1 + 2*0.25 + 1*0.0625) / 5 = 0.5125.
         assert(std::abs(model.bias.data() - 0.875) < 1e-9);
         assert(std::abs(epoch_loss - 0.5125) < 1e-9);
+    }
+    // test loading examples from a CSV
+    {
+        // each example has 2 inputs and we want to predict
+        // their sum and difference
+        // \r should be considered whitespace, so it will get consumed
+        std::istringstream csv{"1, 2, 3, -1\r\n4,5,9,-1"};
+        const auto data = rahml::load_csv(csv, 2, 2);
+
+        assert(data.size() == 2);
+
+        // we need double parenthesis because we have a comma inside it
+        assert((data[0].inputs == std::vector<double>{1, 2}));
+        assert((data[0].targets == std::vector<double>{3, -1}));
+
+        assert((data[1].inputs == std::vector<double>{4, 5}));
+        assert((data[1].targets == std::vector<double>{9, -1}));
+    }
+    // make sure we reject invalid data and report the right row
+    {
+        for (const char *bad_row : {
+            "oops,2",
+            "3",
+            "3,4,5",
+            "3,4junk",
+            "3,",
+            "3,4,",
+            "3,,4",
+            "3 4",
+            "3,1e999",
+            ""
+        }) {
+            // first row is valid so the error should be on row 2
+            std::istringstream csv{
+                std::string{"1,2\n"} + bad_row + "\n"
+            };
+
+            try {
+                rahml::load_csv(csv, 1, 1);
+                assert(false && "Invalid CSV should throw");
+            } catch (const std::runtime_error &error) {
+                const std::string message{error.what()};
+                assert(message.starts_with("CSV row 2:"));
+            }
+        }
+    }
+    // there wouldn't be anything to train on
+    {
+        std::istringstream csv{""};
+
+        try {
+            rahml::load_csv(csv, 1, 1);
+            assert(false && "Empty CSV should throw");
+        } catch (const std::runtime_error&) {
+            // expected
+        }
+    }
+    // invalid input count
+    {
+        std::istringstream csv{"1,2\n"};
+
+        try {
+            rahml::load_csv(csv, 0, 2);
+            assert(false && "CSV should require at least one input");
+        } catch (const std::invalid_argument&) {
+            // expected
+        }
+    }
+    // maybe, later we might want to predict something for new inputs (inference)
+    {
+        std::istringstream csv{"3.5\n-2.5\n"};
+        const auto data = rahml::load_csv(csv, 1, 0);
+
+        assert(data.size() == 2);
+        assert(data[0].inputs[0] == 3.5);
+        assert(data[1].inputs[0] == -2.5);
+        assert(data[0].targets.empty());
+        assert(data[1].targets.empty());
     }
 }
