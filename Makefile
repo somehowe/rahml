@@ -3,7 +3,7 @@ CXXFLAGS := -std=c++20 -fmodules-ts -Wall -Wextra -Wpedantic -g
 
 RAHML_OBJS := build/rahml.o build/autograd.o build/layers.o build/training.o
 
-.PHONY: all run clean test regression
+.PHONY: all run clean test regression xor
 
 all: build/demo
 
@@ -36,6 +36,12 @@ build/test: tests/value_test.cc $(RAHML_OBJS)
 
 build/linear_regression: examples/linear_regression.cc $(RAHML_OBJS)
 	$(CXX) $(CXXFLAGS) $^ -o $@
+
+build/xor: examples/xor.cc $(RAHML_OBJS)
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
+xor: build/xor
+	./build/xor
 
 regression: build/linear_regression
 	./build/linear_regression
