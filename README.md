@@ -17,6 +17,13 @@ and `b=1`. Assertions check that training reaches those values.
 
 Build requirements: GCC 15 (I am using 15.2.0) and Make
 
+## XOR demo
+Run `make xor` to train a `2 → 8 → 1` tanh network on all four XOR inputs.
+The demo uses seed 42, a learning rate of 0.2, and 150 full-batch updates.
+It prints each prediction, the final mean squared error, and a labelled prediction grid.
+
+To try four hidden neurons, run `./build/xor --width 4`.
+
 ## Build and run
 ```bash
 make
