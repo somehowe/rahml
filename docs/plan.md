@@ -8,13 +8,13 @@
 **Nov. 30**
 - Build reusable layers and a trainer. Use them to train the regression and XOR models.
 
-**Dec. 3**
+**Dec. 10**
 - Finish batch training, CSV input, and saving and loading weights. Write a second C++ client that uses a custom layer and operation.
 
-**Dec. 8**
+**Dec. 11**
 - Build the n-dimensional tensor type, `Tensor<T, NumDim>`, for `float` and `double`. Add tensor operations, backpropagation and matrix multiplication with OpenBLAS.
 
-**Dec. 11**
+**Dec. 12**
 - Turn text into batches of context words and next-word targets. Connect the word embeddings to the network and train it on a dataset.
 
 **Dec. 13**
