@@ -144,6 +144,14 @@ double Value::grad() const {
     return node->grad;
 }
 
+bool Value::is_leaf() const {
+    // a leaf doesn't have any other nodes that created it
+    // we want the shared pointer to the node to exist and for it to not be
+    // pointing back to any because then it would be intermediary, like if
+    // it had inputs then those are the ones that created it and not a leaf then
+    return node && node->inputs.empty();
+}
+
 void Value::set_data(double new_data) {
     node->set_data(new_data);
 }

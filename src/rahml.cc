@@ -7,6 +7,7 @@ import <utility>;
 import <cstddef>;
 import <span>;
 import <istream>;
+import <ostream>;
 
 struct Node;
 
@@ -15,6 +16,9 @@ export namespace rahml {
 template <typename Function>
 double central_difference(const Function &f, double x) {
     constexpr double h = 1e-5;
+    // note: central difference has a better error than the regular difference
+    // formula: https://www.youtube.com/watch?v=56WUlMEeAuA&t=1785s
+    // there is some cool small o notation stuff
     return (f(x + h) - f(x - h)) / (2.0 * h);
 }
 
@@ -34,6 +38,8 @@ public:
     explicit Value(double data);
     double data() const;
     double grad() const;
+    bool is_leaf() const; // as we need to know to make sure we don't update
+    // a non-leaf because that would throw exception
     void set_data(double new_data);
     void zero_grad();
 
@@ -72,6 +78,10 @@ public:
     virtual std::vector<Value> forward(const std::vector<Value> &inputs) = 0;
     virtual std::vector<Value> parameters() const = 0;
 };
+
+// save and load the weights and biases of our model
+void save_weights(const Module &model, std::ostream &output);
+void load_weights(Module &model, std::istream &input);
 
 class Linear final : public Module {
     // start weights randomly so they can learn different features, they will

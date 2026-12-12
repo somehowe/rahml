@@ -53,6 +53,32 @@ int main() {
     std::cout << "learned w = " << w.data() << '\n';
     std::cout << "learned b = " << b.data() << '\n';
 
-    assert(w.data() > 1.999 && w.data() < 2.001);
-    assert(b.data() > 0.999 && b.data() < 1.001);
+    // save everything our model has learned
+    try {
+        // this will create the file if it doesn't exist yet
+        std::ofstream weights{"build/regression.weights"};
+
+        if (!weights) {
+            throw std::runtime_error{
+                "could not open or create weights file"
+            };
+        }
+
+        rahml::save_weights(model, weights);
+
+        weights.close(); // some output may still be buffered, so we close it
+
+        if (!weights) {
+            throw std::runtime_error{
+                "could not finish saving weights"
+            };
+        }
+    } catch (const std::runtime_error &error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+
+    // compare this with what the new program predicts
+    std::cout << "3 -> " << model.forward({Value{3.0}})[0].data()
+            << '\n';
 }

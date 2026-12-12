@@ -24,6 +24,34 @@ and `b=1`. Assertions check that training reaches those values.
 
 Build requirements: GCC 15 (I am using 15.2.0) and Make
 
+## Saving and loading weights
+
+Running `make regression` also saves the trained model's weights and
+bias to `build/regression.weights`.
+
+```bash
+make regression
+make predict
+```
+
+The second command loads the saved weights into a new model and makes
+predictions for each input in [predict.csv](examples/predict.csv).
+
+```text
+3 -> 7
+4 -> 9
+5 -> 11
+```
+
+You can also supply your own CSV containing one input per line
+with no header.
+
+```bash
+./build/predict < my_inputs.csv
+```
+
+Running `make clean` removes the saved weights.
+
 ## XOR demo
 Run `make xor` to train a `2 → 8 → 1` tanh network on all four XOR inputs.
 The demo uses seed 42, a learning rate of 0.2, and 150 full-batch updates.
