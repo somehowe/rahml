@@ -2,7 +2,7 @@ CXX := g++-15.2.0
 CXXFLAGS := -std=c++20 -fmodules-ts -Wall -Wextra -Wpedantic -g
 
 RAHML_OBJS := build/rahml.o build/autograd.o build/layers.o build/training.o \
-			  build/csv.o
+			  build/csv.o build/weights.o
 
 .PHONY: all run clean test regression xor
 
@@ -14,7 +14,7 @@ build:
 build/headers.stamp: Makefile | build
 	$(CXX) $(CXXFLAGS) -x c++-system-header -c iostream memory vector \
 		utility cassert unordered_set algorithm string cmath stdexcept \
-		cstddef random span istream sstream fstream
+		cstddef random span istream sstream fstream ostream limits
 	touch build/headers.stamp
 
 build/rahml.o: src/rahml.cc build/headers.stamp
@@ -30,6 +30,9 @@ build/training.o: src/training.cc build/rahml.o
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 build/csv.o: src/csv.cc build/rahml.o
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+build/weights.o: src/weights.cc build/rahml.o
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 build/demo: examples/demo.cc $(RAHML_OBJS)
