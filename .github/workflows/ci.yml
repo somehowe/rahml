@@ -22,3 +22,9 @@ jobs:
         run: make test -j2 CXX=g++
       - name: Run regression demo
         run: make regression -j2 CXX=g++
+      - name: Run prediction demo
+        run: make predict -j2 CXX=g++
+      - name: Run XOR demo
+        run: make xor -j2 CXX=g++
+      - name: Run two-output regression client
+        run: make client -j2 CXX=g++
