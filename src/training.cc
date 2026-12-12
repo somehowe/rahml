@@ -55,6 +55,51 @@ void SGD::step() {
     }
 }
 
+// Momentum SGD update for each parameter:
+// v_t = momentum * v_(t-1) + gradient
+// w_t = w_(t-1) - learning_rate * v_t
+// Each parameter starts with zero velocity.
+MomentumSGD::MomentumSGD(std::vector<Value> parameters,
+                         double learning_rate, double momentum)
+    : parameters_{std::move(parameters)}, // we take it by value above
+      velocity_(parameters_.size(), 0.0), //all parameters start with 0 velocity
+      learning_rate_{learning_rate},
+      momentum_{momentum} {
+
+    if (!std::isfinite(learning_rate_) || learning_rate_ < 0.0) {
+        throw std::invalid_argument{
+            "MomentumSGD requires a finite, nonnegative learning rate"
+        };
+    }
+
+    if (!std::isfinite(momentum_) ||
+        momentum_ < 0.0 || momentum_ >= 1.0) {
+        throw std::invalid_argument{
+            "momentum must be in [0, 1)"
+        };
+    }
+}
+
+void MomentumSGD::zero_grad() {
+    // clear the gradients but keep the velocity from the last batch
+    // if we cleared velocities we would just be doing SGD again
+    for (Value& p : parameters_) {
+        p.zero_grad();
+    }
+}
+
+void MomentumSGD::step() {
+    for (std::size_t i = 0; i < parameters_.size(); ++i) {
+        Value &p = parameters_[i];
+
+        // keep some of our previous velocity and add the new gradient
+        velocity_[i] = momentum_ * velocity_[i] + p.grad();
+
+        // update the parameter using its velocity
+        p.set_data(p.data() - learning_rate_ * velocity_[i]);
+    }
+}
+
 double Trainer::train_batch(const std::vector<Example> &batch) {
     return train_batch_view(batch);
 }

@@ -171,6 +171,27 @@ public:
     void step() override;
 };
 
+class MomentumSGD final : public Optimizer {
+    std::vector<Value> parameters_;
+    // each weight and bias has its own velocity
+    std::vector<double> velocity_; // we are never going to 
+    // call backward so we don't do vector of values
+
+    double learning_rate_;
+    double momentum_;
+
+public:
+    MomentumSGD(std::vector<Value> parameters, double learning_rate,
+                double momentum = 0.9);
+
+    void zero_grad() override;
+    void step() override;
+
+    double velocity(std::size_t i) const {
+        return velocity_.at(i);
+    }
+};
+
 // vector because we could have n inputs to n targets, we don't know
 struct Example {
     std::vector<double> inputs;
