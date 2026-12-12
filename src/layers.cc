@@ -58,6 +58,18 @@ std::vector<Value> Linear::parameters() const {
     return result;
 }
 
+std::vector<Value> ReLU::forward(const std::vector<Value>& inputs) {
+    // apply relu to each of the inputs
+    std::vector<Value> outputs;
+    outputs.reserve(inputs.size());
+
+    for (const Value& input : inputs) {
+        outputs.push_back(input.relu()); // will allow gradients to go back
+    }
+
+    return outputs;
+}
+
 std::vector<Value> Tanh::forward(const std::vector<Value>& inputs) {
     // just apply tanh to every value
     std::vector<Value> outputs;

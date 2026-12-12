@@ -110,6 +110,14 @@ public:
     std::vector<Value> parameters() const override { return {}; }
 };
 
+class ReLU final : public Module {
+public:
+    std::vector<Value> forward(const std::vector<Value>& inputs) override;
+
+    // like tanh, ReLU doesn't have any weights or biases
+    std::vector<Value> parameters() const override { return {}; }
+};
+
 // lets us treat a sequence of layers as one
 // note: that a sequential can actually contain another sequential
 class Sequential final : public Module {

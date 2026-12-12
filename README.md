@@ -1,9 +1,12 @@
 # rahml: a small neural network library in C++20
 [![Build and demo](https://github.com/somehowe/rahml/actions/workflows/ci.yml/badge.svg)](https://github.com/somehowe/rahml/actions/workflows/ci.yml)
 
-[What I am building](docs/proposal.md) & [Example Client](examples/scaled_sine_skip.cc)
+[What I am building](docs/proposal.md) & [Example Client](examples/two_output_regression.cc)
 
-rahml is a C++20 neural network lib in development. Currently, it supports scalar autodiff with addition, subtraction, multiplication, division, and unary negation.
+rahml is a small C++20 neural network library that I am building from scratch.
+It supports scalar automatic differentiation, fully connected layers, Tanh
+and ReLU. You can train a model on CSV data using full-batch or mini-batch
+SGD, save its weights and load them later to make predictions.
 
 ## Linear regression demo
 
@@ -20,7 +23,7 @@ The model starts with both its weight and bias set to zero and trains
 for 100 full-batch updates using SGD with a learning rate of 0.1.
 
 The output shows decreasing loss and parameters approaching `w=2`
-and `b=1`. Assertions check that training reaches those values.
+and `b=1`. The demo then prints the model's prediction for `x=3`.
 
 Build requirements: GCC 15 (I am using 15.2.0) and Make
 
@@ -58,6 +61,30 @@ The demo uses seed 42, a learning rate of 0.2, and 150 full-batch updates.
 It prints each prediction, the final mean squared error, and a labelled prediction grid.
 
 To try four hidden neurons, run `./build/xor --width 4`.
+
+## Writing your own layer
+
+In [this example](examples/two_output_regression.cc), I define a `Square`
+layer by deriving from `rahml::Module`. Its `forward` method calculates
+`x * x` for each input. Since `Value` already supports multiplication,
+`backward()` can calculate the gradients automatically. The layer has no
+weights or biases of its own, so `parameters()` returns an empty vector.
+
+I put `Square` between two linear layers to train a model that predicts
+both the sum and the difference of two numbers.
+
+```cpp
+std::mt19937 rng{42};
+rahml::Sequential model;
+model.emplace<rahml::Linear>(2, 6, rng);
+model.emplace<Square>();
+model.emplace<rahml::Linear>(6, 2, rng);
+```
+
+Run `make client` to train on all nine pairs of inputs from `{-1, 0, 1}`.
+The model trains for 500 full-batch updates with a learning rate of 0.2.
+The program then checks both predictions on three new pairs. For example,
+given `3` and `2`, the outputs should be within 0.01 of `5` and `1`.
 
 ## Build and run
 ```bash
