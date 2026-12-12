@@ -4,7 +4,7 @@ CXXFLAGS := -std=c++20 -fmodules-ts -Wall -Wextra -Wpedantic -g
 RAHML_OBJS := build/rahml.o build/autograd.o build/layers.o build/training.o \
 			  build/csv.o build/weights.o
 
-.PHONY: all run clean test regression xor predict
+.PHONY: all run clean test regression xor predict client
 
 all: build/demo
 
@@ -47,6 +47,9 @@ build/linear_regression: examples/linear_regression.cc $(RAHML_OBJS)
 build/predict: examples/predict.cc $(RAHML_OBJS)
 	$(CXX) $(CXXFLAGS) $^ -o $@
 
+build/client: examples/two_output_regression.cc $(RAHML_OBJS)
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
 build/xor: examples/xor.cc $(RAHML_OBJS)
 	$(CXX) $(CXXFLAGS) $^ -o $@
 
@@ -58,6 +61,9 @@ regression: build/linear_regression
 
 predict: build/predict
 	./build/predict < examples/predict.csv
+
+client: build/client
+	./build/client
 
 run: build/demo
 	./build/demo 2 3
