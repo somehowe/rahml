@@ -714,4 +714,80 @@ int main() {
         assert(data[0].targets.empty());
         assert(data[1].targets.empty());
     }
+    // make sure saving doesn't round our weights to 6 digits
+    {
+        std::mt19937 rng{42};
+        rahml::Linear first{1, 1, rng};
+
+        auto p = first.parameters();
+        p[0].set_data(1.0 / 3.0);
+        p[1].set_data(-0.25);
+
+        std::ostringstream out;
+        rahml::save_weights(first, out);
+
+        // create a completely new model
+        rahml::Linear second{1, 1, rng};
+
+        std::istringstream in{out.str()};
+        rahml::load_weights(second, in);
+
+        auto q = second.parameters();
+
+        // must be the same
+        assert(q[0].data() == p[0].data());
+        assert(q[1].data() == p[1].data());
+
+        // y = (1/3) * 3 - 0.25 = 0.75
+        assert(second.forward({Value{3.0}})[0].data() == 0.75);
+    }
+    // if we read 99 and then fail, w should still be 2
+    // checking the strong exception guarantee
+    {
+        std::mt19937 rng{42};
+        rahml::Linear model{1, 1, rng};
+
+        auto p = model.parameters();
+        p[0].set_data(2.0);
+        p[1].set_data(1.0);
+
+        for (const char *bad : {
+            "rahml-v1 3\n99\n5\n6\n",
+            "rahml-v1 2\n99\n",
+            "rahml-v1 2\n99\noops\n",
+            "rahml-v1 2\n99\n5junk\n",
+            "rahml-v1 2\n99\n5\n6\n"
+        }) {
+            std::istringstream in{bad};
+
+            try {
+                rahml::load_weights(model, in);
+                assert(false && "Invalid weights should throw");
+            } catch (const std::runtime_error&) {
+                // make sure neither parameter was changed
+                assert(p[0].data() == 2.0);
+                assert(p[1].data() == 1.0);
+            }
+        }
+    }
+    // a custom layer might accidentally return a computed
+    // value as one of its parameters
+    {
+        Value w{2.0};
+
+        rahml::Sequential model;
+        model.emplace<Scale>(w);
+        model.emplace<Scale>(w * w);
+
+        std::istringstream in{"rahml-v1 2\n99\n5\n"};
+
+        // the worry is that it would return w * w as a parameter which is not 
+        // a leaf node so it cannot be updated. Our is_leaf check will block this
+        try {
+            rahml::load_weights(model, in);
+            assert(false && "Cannot update an operation result");
+        } catch (const std::logic_error&) {
+            assert(w.data() == 2.0);
+        }
+    }
 }
