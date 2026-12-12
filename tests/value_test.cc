@@ -814,4 +814,45 @@ int main() {
         assert(x[1].grad() == 0.0);
         assert(x[2].grad() == 2.0);
     }
+    // test two steps of momentum SGD on w^2 + b^2
+    {
+        Value w{2.0}, b{-1.0};
+        rahml::MomentumSGD optimizer{{w, b}, 0.1, 0.9};
+
+        (w * w + b * b).backward();
+        optimizer.step();
+
+        // both velocities started at 0 so the first step is regular SGD
+        assert(optimizer.velocity(0) == 4.0);
+        assert(optimizer.velocity(1) == -2.0);
+
+        assert(std::abs(w.data() - 1.6) < 1e-9);
+        assert(std::abs(b.data() + 0.8) < 1e-9);
+
+        optimizer.zero_grad();
+
+        assert(w.grad() == 0.0 && b.grad() == 0.0);
+
+        (w * w + b * b).backward();
+        optimizer.step();
+
+        // 0.9 * 4 + 3.2 = 6.8, so w = 1.6 - 0.68
+        // 0.9 * (-2) - 1.6 = -3.4, so b = -0.8 + 0.34
+        assert(std::abs(optimizer.velocity(0) - 6.8) < 1e-9);
+        assert(std::abs(optimizer.velocity(1) + 3.4) < 1e-9);
+
+        assert(std::abs(w.data() - 0.92) < 1e-9);
+        assert(std::abs(b.data() + 0.46) < 1e-9);
+        
+        // test invalid momentum values
+        for (double bad : {-0.1, 1.0}) {
+            try {
+                // these are both bad momentums
+                rahml::MomentumSGD optimizer{{Value{2.0}}, 0.1, bad};
+                assert(false && "Invalid momentum should throw");
+            } catch (const std::invalid_argument&) {
+                // expected
+            }
+        }
+    }
 }
