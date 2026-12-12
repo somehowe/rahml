@@ -12,6 +12,13 @@ make regression
 ```
 
 Trains `y = w*x + b` on examples from `y = 2*x + 1`.
+
+The training data is loaded from [linear_regression.csv](examples/linear_regression.csv).
+Each row contains one input followed by one target, with no header.
+
+The model starts with both its weight and bias set to zero and trains
+for 100 full-batch updates using SGD with a learning rate of 0.1.
+
 The output shows decreasing loss and parameters approaching `w=2`
 and `b=1`. Assertions check that training reaches those values.
 

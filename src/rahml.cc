@@ -6,6 +6,7 @@ import <vector>;
 import <utility>;
 import <cstddef>;
 import <span>;
+import <istream>;
 
 struct Node;
 
@@ -156,7 +157,13 @@ public:
 struct Example {
     std::vector<double> inputs;
     std::vector<double> targets;
-    };
+};
+
+// first input_count numbers are our inputs and the rest
+// are what we want our model to predict
+std::vector<Example> load_csv(std::istream &input,
+                              std::size_t input_count,
+                              std::size_t target_count);
 
 class Trainer {
     Module &model_; // ex. sequential, it helps us make predictions
