@@ -790,4 +790,28 @@ int main() {
             assert(w.data() == 2.0);
         }
     }
+    // test the ReLU layer
+    {
+        rahml::ReLU activation;
+
+        std::vector<Value> x{
+            Value{-2.0}, Value{0.0}, Value{3.0}
+        };
+
+        auto y = activation.forward(x);
+
+        assert(activation.parameters().empty());
+
+        assert(y.size() == 3);
+        assert(y[0].data() == 0.0);
+        assert(y[1].data() == 0.0);
+        assert(y[2].data() == 3.0);
+
+        // we chose a slope of 0 at x = 0
+        (y[0] + y[1] + 2.0 * y[2]).backward();
+
+        assert(x[0].grad() == 0.0);
+        assert(x[1].grad() == 0.0);
+        assert(x[2].grad() == 2.0);
+    }
 }
