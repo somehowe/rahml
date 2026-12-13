@@ -56,11 +56,31 @@ with no header.
 Running `make clean` removes the saved weights.
 
 ## XOR demo
-Run `make xor` to train a `2 → 8 → 1` tanh network on all four XOR inputs.
-The demo uses seed 42, a learning rate of 0.2, and 150 full-batch updates.
-It prints each prediction, the final mean squared error, and a labelled prediction grid.
 
-To try four hidden neurons, run `./build/xor --width 4`.
+Run `make xor` to train a `2 -> 8 -> 1` tanh network on all four XOR
+inputs. It prints each prediction, the final mean squared error and
+a labelled prediction grid.
+
+The training configuration can be changed from the command line.
+
+| Option | Default | Description |
+|---|---|---|
+| `--width` | 8 | Number of hidden neurons |
+| `--epochs` | 150 | Passes through the training data |
+| `--lr` | 0.2 | Learning rate |
+| `--batch-size` | 4 | Examples per parameter update |
+| `--seed` | 42 | Random initialization and shuffling |
+| `--optimizer` | sgd | Either `sgd` or `momentum` |
+
+For example, to train using mini-batches of two examples and
+momentum SGD:
+
+```bash
+./build/xor --epochs 200 --lr 0.03 --batch-size 2 --seed 7 --optimizer momentum
+```
+
+Momentum SGD keeps a velocity for each parameter between updates.
+The default momentum coefficient is 0.9.
 
 ## Writing your own layer
 
