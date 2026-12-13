@@ -40,7 +40,8 @@ public:
     // if we have a constant there is absolutely no need to calc gradient
     // static means function belongs to class without and instance of it
     static Value constant(double data);
-    bool requires_grad() const;
+    bool requires_grad() const; // do we compute grads for it
+    Value detach() const;
 
     double data() const;
     double grad() const;

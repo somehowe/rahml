@@ -162,6 +162,11 @@ bool Value::requires_grad() const {
     return node->tracks_grad;
 }
 
+// indpt leaf containing just current val, remembering no history
+Value Value::detach() const {
+    return Value::constant(data());
+}
+
 double Value::data() const {
     return node->data;
 }
