@@ -27,12 +27,15 @@ one training update.
 ```cpp
 std::mt19937 rng{42};
 
+// the model makes the predictions
 rahml::Sequential model;
 model.emplace<rahml::Linear>(2, 8, rng);
 model.emplace<rahml::Tanh>();
 model.emplace<rahml::Linear>(8, 1, rng);
 
+// loss measures the prediction errors
 rahml::MeanSquaredError loss;
+// optimizer updates the parameters
 rahml::SGD optimizer{model.parameters(), 0.2};
 rahml::Trainer trainer{model, loss, optimizer};
 
@@ -41,6 +44,8 @@ std::vector<rahml::Example> batch{
     {{1, 0}, {1}},  {{1, 1}, {-1}}
 };
 
+// goes through all examples, avg loss, runs backprop, updates parameters, and
+// returns average loss from the before the update
 double mse = trainer.train_batch(batch);
 ```
 
@@ -69,8 +74,105 @@ Repeating this process allows the network to learn.
 ## 4. Design
 
 ### 4.1 Computation graph ownership
+One of the first problems I encountered was deciding who should
+own the intermediate calculations in a computation graph.
+
+Consider the following function.
+
+```cpp
+rahml::Value twice_square(rahml::Value x) {
+    auto a = x * x;
+    return a + a;
+}
+```
+
+Suppose a client then does the following.
+
+```cpp
+rahml::Value x{3.0};
+auto z = twice_square(x);
+z.backward();
+```
+
+By the time we call `backward()`, the local variable `a` has
+already gone out of scope. However, we still need the
+multiplication that produced it to calculate the derivative
+of `z` with respect to `x`.
+
+I decided to separate the object that the client interacts
+with from the underlying computation graph. A `Value` is
+essentially a small handle containing a `std::shared_ptr<Node>`.
+
+Passing `x` by value copies this handle. Consequently, the
+original `x` and the copy inside the function refer to the
+same node and accumulate gradients in the same place.
+
+Each operation node also stores shared pointers to the nodes
+that produced its inputs. When `a` goes out of scope, the
+addition node still holds two references to the multiplication
+node, keeping it alive.
+
+I considered using `unique_ptr` to manage the nodes. However,
+a computation graph is not necessarily a tree. Two operations
+can depend on the same intermediate result, so giving each
+operation exclusive ownership of its inputs would be problematic.
+
+Another option would have been to create a separate graph
+object responsible for owning all the nodes. This could reduce
+the overhead of reference counting, but would introduce another
+lifetime to manage. For example, what should happen if a client
+keeps a Value after the graph object is destroyed?
+
+I decided that the overhead of `shared_ptr` was a reasonable
+tradeoff for allowing clients to freely copy and return Values.
+
+An important detail is that each operation only owns references
+to previously created nodes. Since there are no owning references
+back to the result, these relationships cannot form cycles.
+
+Consequently, intermediate nodes are automatically released
+when their last owners disappear. The model's weights and
+biases remain alive between batches because they are still
+held by the layers and optimizer.
 
 ### 4.2 Automatic differentiation
+The previous example contains three unique nodes but four
+input edges. This distinction becomes particularly important
+when calculating gradients.
+
+Each arithmetic operator creates an appropriate derived Node
+object. For example, multiplying two Values creates a `MultNode`.
+Each derived class implements a virtual `backward_step()` method
+which describes how to pass its gradient to its inputs.
+
+In `src/autograd.cc`, `collect_nodes()` performs a depth-first
+traversal of the computation graph. An `unordered_set` of node
+addresses prevents us from visiting the same node multiple
+times. Each node is appended to a vector after all of its
+inputs have been visited.
+
+This gives us a topological ordering of the graph. Processing
+this ordering backwards ensures that each node receives all
+of its gradient contributions before passing them to its
+own inputs.
+
+In our example, we start by setting the gradient of `z` to 1.
+
+Since both inputs of the addition refer to `a`, each contributes
+1 to its gradient, giving us a total of 2.
+
+The multiplication then contributes $2 \times 3 = 6$ to each
+of its inputs. Both inputs refer to `x`, so its final gradient
+is 12.
+
+This is why we visit each node once while still processing
+every input edge. Removing duplicate inputs would give us an
+incorrect derivative.
+
+The client can also choose which paths contribute gradients.
+For example, `x.detach() * x` still evaluates to 9 when `x`
+is 3, but its derivative with respect to `x` is 3 because the
+detached copy is an independent constant.
 
 ### 4.3 Modules and model composition
 
