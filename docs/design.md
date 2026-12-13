@@ -229,7 +229,51 @@ potentially smaller final batch.
 
 ### 4.5 Exception safety and model persistence
 
+The linear regression example trains a model using data loaded
+from a CSV file. After learning $y = 2x + 1$, the program saves
+its parameters. A separate program constructs a model with the
+same architecture, loads these parameters and makes predictions
+on new inputs.
+
+I wanted `load_weights()` to provide the **strong exception
+guarantee** with respect to the model.
+
+Suppose our model has a weight of 2 and a bias of 1. If a file
+contains a new weight of 99 followed by an invalid bias,
+updating each parameter as we read it would leave the model
+partially modified.
+
+Even making a backup by copying the original vector of Values
+would fail because the copies share the same underlying nodes.
+
+Instead, I read the parameters into a temporary vector of
+doubles and validate the entire file before modifying the model.
+
+I also used **RAII** in my numerical gradient checker. Checking
+each derivative requires temporarily changing a parameter.
+A local `Restore` object restores its original value in its
+destructor, even if the client's evaluation function throws
+an exception.
+
 ### 4.6 Computation graph visualization
+
+I wanted clients to be able to visualize their computation
+graphs without giving them access to the underlying Node
+objects.
+
+`Value::trace()` reuses the topological traversal described in
+section 4.2 and creates a vector of `TraceNode` objects
+containing the information needed for display. Each node's
+position in the vector becomes its ID.
+
+I used the **Strategy pattern** again by introducing an abstract
+`GraphRenderer` class with two concrete implementations,
+`TextRenderer` and `DotRenderer`.
+
+Creating this representation requires additional memory when
+tracing a graph, but allows someone to implement another output
+format without allowing them to modify the automatic differentiation engine.
+For example, they could make mermaid syntax if they wanted.
 
 ### 4.7 Changes from the original design
 
