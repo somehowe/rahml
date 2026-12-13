@@ -855,4 +855,43 @@ int main() {
             }
         }
     }
+    // we are going to be testing the constant
+    {
+        Value x{3.0};
+        auto c = Value::constant(2.0);
+
+        assert(x.requires_grad() && !c.requires_grad());
+        assert(x.grad() == 0.0 && c.grad() == 0.0);
+
+        (c * x).backward();
+
+        assert(x.grad() == 2.0 && c.grad() == 0.0);
+
+        // only constants went into this calculation
+        auto fixed = (c + 1.0).tanh();
+
+        // as neither would be needing grads to come down
+        assert(!fixed.requires_grad());
+        fixed.backward();
+        assert(fixed.grad() == 0.0);
+    }
+    // test detach
+    {
+        Value x{3.0};
+        auto frozen = x.detach();
+
+        (frozen * x).backward();
+
+        assert(x.grad() == 3.0);
+        assert(frozen.grad() == 0.0);
+
+        // both paths should contribute again
+        (x * x).backward();
+
+        assert(x.grad() == 6.0);
+
+        // changing x shouldn't change the detached copy
+        x.set_data(4.0);
+        assert(frozen.data() == 3.0);
+    }
 }
