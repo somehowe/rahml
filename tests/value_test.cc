@@ -894,4 +894,81 @@ int main() {
         x.set_data(4.0);
         assert(frozen.data() == 3.0);
     }
+    // check every weight and bias in a small network
+    {
+        std::mt19937 rng{42};
+
+        // 1-2-1 model
+        rahml::Sequential model;
+        model.emplace<rahml::Linear>(1, 2, rng);
+        model.emplace<rahml::Tanh>();
+        model.emplace<rahml::Linear>(2, 1, rng);
+
+        auto params = model.parameters();
+        assert(params.size() == 7); // 4 + 3
+
+        // stores snapshot of all 7 parameters before grad checking to verify 
+        // the RAII guard gets them back later
+        std::vector<double> before;
+
+        for (const Value &p : params) {
+            before.push_back(p.data());
+        }
+
+        // checks to make sure it is the same as before
+        auto check_weights = [&] {
+            for (std::size_t i = 0; i < params.size(); ++i) {
+                assert(params[i].data() == before[i]);
+            }
+        };
+
+        int calls = 0;
+
+        // squared error of the model for one training example
+        auto objective = [&] {
+            ++calls;
+
+            auto y = model.forward({Value::constant(0.75)});
+            auto error = y[0] - 0.5;
+
+            return error * error;
+        };
+
+        // it will be going through the objective and doing numerical diff on 
+        // that and then comparing with using just regular backward on the model
+        bool ok = rahml::check_gradients(model, objective);
+
+        // we call objective once to calculate loss plus 7 * 2 for numerical
+        assert(ok && calls == 15);
+        check_weights(); // should be same as before
+
+        // detach gives a gradient of 0 but the numerical slope is 1
+        auto wrong = [&] {
+            return params.back().detach();
+        };
+
+        ok = rahml::check_gradients(model, wrong);
+
+        assert(!ok);
+        check_weights();
+
+        // throw while the fourth parameter is changed
+        // want to see if RAII cleans up wieghts correctly
+        auto failing = [&] {
+            if (params[3].data() != before[3]) {
+                throw std::runtime_error{"Failed during gradient check"};
+            }
+
+            return objective();
+        };
+
+        try {
+            rahml::check_gradients(model, failing);
+            assert(false && "Expected gradient check to throw");
+        } catch (const std::runtime_error&) {
+            // expected
+        }
+
+        check_weights();
+    }
 }
