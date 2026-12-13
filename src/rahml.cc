@@ -10,6 +10,7 @@ import <istream>;
 import <ostream>;
 import <cmath>;
 import <stdexcept>;
+import <string>;
 
 struct Node;
 
@@ -23,6 +24,37 @@ double central_difference(const Function &f, double x) {
     // there is some cool small o notation stuff
     return (f(x + h) - f(x - h)) / (2.0 * h);
 }
+
+// information about one node that we want to display
+struct TraceNode {
+    std::string op;
+    double data;
+    double grad;
+    bool tracks_grad;
+    std::vector<std::size_t> inputs; // we will just use ID's
+};
+
+// we will use the strategy pattern and have different graph renders like 
+// text and also graphViz
+class GraphRenderer {
+public:
+    virtual ~GraphRenderer() = default;
+
+    virtual void render(std::ostream &out,
+                        std::span<const TraceNode> nodes) const = 0;
+};
+
+class TextRenderer final : public GraphRenderer {
+public:
+    void render(std::ostream &out,
+                std::span<const TraceNode> nodes) const override;
+};
+
+class DotRenderer final : public GraphRenderer {
+public:
+    void render(std::ostream &out,
+                std::span<const TraceNode> nodes) const override;
+};
 
 class Value {
     // we need access to the actual pointers so we can know if it is the same
@@ -53,6 +85,8 @@ public:
     void zero_grad();
 
     void backward();
+    void trace(std::ostream &out,
+           const GraphRenderer &renderer = TextRenderer{}) const;
 
     Value operator+(const Value &other) const;
     Value operator+(double number) const;
