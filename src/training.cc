@@ -19,7 +19,7 @@ Value MeanSquaredError::evaluate(const std::vector<Value> &predictions,
         };
     }
 
-    Value total{0.0};
+    Value total = Value::constant(0.0);
     for (std::size_t i = 0; i < predictions.size(); ++i) {
         Value error = predictions[i] - targets[i];
         total = total + error * error;
@@ -104,6 +104,7 @@ double Trainer::train_batch(const std::vector<Example> &batch) {
     return train_batch_view(batch);
 }
 
+// trains the model one batch of examples and does one optimizer update
 double Trainer::train_batch_view(std::span<const Example> batch) {
     if (batch.empty()) {
         throw std::invalid_argument{
@@ -111,9 +112,15 @@ double Trainer::train_batch_view(std::span<const Example> batch) {
         };
     }
 
-    Value total{0.0};
+    Value total = Value::constant(0.0); // no need to be value as not parameter
     for (const Example& example : batch) {
-        std::vector<Value> inputs(example.inputs.begin(), example.inputs.end());
+        // training inputs are given to us, we don't need to learn them, so no
+        // need for gradients
+        std::vector<Value> inputs;
+        inputs.reserve(example.inputs.size());
+        for (double x : example.inputs) {
+            inputs.push_back(Value::constant(x));
+        }
         auto predictions = model_.forward(inputs);
         // what is the loss across all the examples?
         total = total + loss_.evaluate(predictions, example.targets);

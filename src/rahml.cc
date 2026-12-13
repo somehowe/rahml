@@ -8,6 +8,9 @@ import <cstddef>;
 import <span>;
 import <istream>;
 import <ostream>;
+import <cmath>;
+import <stdexcept>;
+import <string>;
 
 struct Node;
 
@@ -21,6 +24,37 @@ double central_difference(const Function &f, double x) {
     // there is some cool small o notation stuff
     return (f(x + h) - f(x - h)) / (2.0 * h);
 }
+
+// information about one node that we want to display
+struct TraceNode {
+    std::string op;
+    double data;
+    double grad;
+    bool tracks_grad;
+    std::vector<std::size_t> inputs; // we will just use ID's
+};
+
+// we will use the strategy pattern and have different graph renders like 
+// text and also graphViz
+class GraphRenderer {
+public:
+    virtual ~GraphRenderer() = default;
+
+    virtual void render(std::ostream &out,
+                        std::span<const TraceNode> nodes) const = 0;
+};
+
+class TextRenderer final : public GraphRenderer {
+public:
+    void render(std::ostream &out,
+                std::span<const TraceNode> nodes) const override;
+};
+
+class DotRenderer final : public GraphRenderer {
+public:
+    void render(std::ostream &out,
+                std::span<const TraceNode> nodes) const override;
+};
 
 class Value {
     // we need access to the actual pointers so we can know if it is the same
@@ -36,6 +70,13 @@ class Value {
     Value(std::shared_ptr<Node> node);
 public:
     explicit Value(double data);
+
+    // if we have a constant there is absolutely no need to calc gradient
+    // static means function belongs to class without and instance of it
+    static Value constant(double data);
+    bool requires_grad() const; // do we compute grads for it
+    Value detach() const;
+
     double data() const;
     double grad() const;
     bool is_leaf() const; // as we need to know to make sure we don't update
@@ -44,6 +85,8 @@ public:
     void zero_grad();
 
     void backward();
+    void trace(std::ostream &out,
+           const GraphRenderer &renderer = TextRenderer{}) const;
 
     Value operator+(const Value &other) const;
     Value operator+(double number) const;
@@ -78,6 +121,67 @@ public:
     virtual std::vector<Value> forward(const std::vector<Value> &inputs) = 0;
     virtual std::vector<Value> parameters() const = 0;
 };
+
+// verify autograd engine calculating derivatives correctly
+template <typename Function>
+bool check_gradients(Module &model, const Function &evaluate,
+                     double tolerance = 1e-5) {
+    if (!std::isfinite(tolerance) || tolerance < 0.0) {
+        throw std::invalid_argument{"Invalid gradient tolerance"};
+    }
+
+    auto parameters = model.parameters();
+
+    // each paramater must require a grad (so it can be updated), and be a leaf
+    // set all grads to 0
+    for (Value &p : parameters) {
+        if (!p.is_leaf() || !p.requires_grad()) {
+            throw std::invalid_argument{
+                "Expected a tracked leaf parameter"
+            };
+        }
+        p.zero_grad();
+    }
+
+    // evaluate should return a value
+    // one backward pass gives us all the gradients
+    evaluate().backward();
+
+    struct Restore {
+        Value &parameter;
+        double original;
+
+        // RAII, if client maybe produces a layer that throws we will 
+        // get it back to correct value
+        ~Restore() {
+            parameter.set_data(original);
+        }
+    };
+
+    for (Value &p : parameters) {
+        Restore guard{p, p.data()};
+
+        // analytical derivative instead of numerical, using chain rule
+        const double analytic = p.grad();
+
+        // central difference will use this, it will give the p a new value
+        // that is slightly bigger or smaller and then we evaluate with that
+        auto at = [&](double value) {
+            p.set_data(value);
+            return evaluate().data();
+        };
+
+        const double numeric = central_difference(at, guard.original);
+
+        // both derivatives should be finite and should be under tolerance
+        if (!std::isfinite(analytic) || !std::isfinite(numeric) ||
+            std::abs(analytic - numeric) > tolerance) {
+            return false;
+        }
+    }
+
+    return true;
+}
 
 // save and load the weights and biases of our model
 void save_weights(const Module &model, std::ostream &output);

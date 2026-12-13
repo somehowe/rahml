@@ -855,4 +855,161 @@ int main() {
             }
         }
     }
+    // we are going to be testing the constant
+    {
+        Value x{3.0};
+        auto c = Value::constant(2.0);
+
+        assert(x.requires_grad() && !c.requires_grad());
+        assert(x.grad() == 0.0 && c.grad() == 0.0);
+
+        (c * x).backward();
+
+        assert(x.grad() == 2.0 && c.grad() == 0.0);
+
+        // only constants went into this calculation
+        auto fixed = (c + 1.0).tanh();
+
+        // as neither would be needing grads to come down
+        assert(!fixed.requires_grad());
+        fixed.backward();
+        assert(fixed.grad() == 0.0);
+    }
+    // test detach
+    {
+        Value x{3.0};
+        auto frozen = x.detach();
+
+        (frozen * x).backward();
+
+        assert(x.grad() == 3.0);
+        assert(frozen.grad() == 0.0);
+
+        // both paths should contribute again
+        (x * x).backward();
+
+        assert(x.grad() == 6.0);
+
+        // changing x shouldn't change the detached copy
+        x.set_data(4.0);
+        assert(frozen.data() == 3.0);
+    }
+    // check every weight and bias in a small network
+    {
+        std::mt19937 rng{42};
+
+        // 1-2-1 model
+        rahml::Sequential model;
+        model.emplace<rahml::Linear>(1, 2, rng);
+        model.emplace<rahml::Tanh>();
+        model.emplace<rahml::Linear>(2, 1, rng);
+
+        auto params = model.parameters();
+        assert(params.size() == 7); // 4 + 3
+
+        // stores snapshot of all 7 parameters before grad checking to verify 
+        // the RAII guard gets them back later
+        std::vector<double> before;
+
+        for (const Value &p : params) {
+            before.push_back(p.data());
+        }
+
+        // checks to make sure it is the same as before
+        auto check_weights = [&] {
+            for (std::size_t i = 0; i < params.size(); ++i) {
+                assert(params[i].data() == before[i]);
+            }
+        };
+
+        int calls = 0;
+
+        // squared error of the model for one training example
+        auto objective = [&] {
+            ++calls;
+
+            auto y = model.forward({Value::constant(0.75)});
+            auto error = y[0] - 0.5;
+
+            return error * error;
+        };
+
+        // it will be going through the objective and doing numerical diff on 
+        // that and then comparing with using just regular backward on the model
+        bool ok = rahml::check_gradients(model, objective);
+
+        // we call objective once to calculate loss plus 7 * 2 for numerical
+        assert(ok && calls == 15);
+        check_weights(); // should be same as before
+
+        // detach gives a gradient of 0 but the numerical slope is 1
+        auto wrong = [&] {
+            return params.back().detach();
+        };
+
+        ok = rahml::check_gradients(model, wrong);
+
+        assert(!ok);
+        check_weights();
+
+        // throw while the fourth parameter is changed
+        // want to see if RAII cleans up wieghts correctly
+        auto failing = [&] {
+            if (params[3].data() != before[3]) {
+                throw std::runtime_error{"Failed during gradient check"};
+            }
+
+            return objective();
+        };
+
+        try {
+            rahml::check_gradients(model, failing);
+            assert(false && "Expected gradient check to throw");
+        } catch (const std::runtime_error&) {
+            // expected
+        }
+
+        check_weights();
+    }
+    // a shared node should be printed once but keep both input edges
+    {
+        Value x{3.0};
+        // z = x^2 + x^2
+        auto a = x * x;
+        auto z = a + a;
+
+        z.backward();
+
+        std::ostringstream text;
+        z.trace(text);
+
+        assert(text.str() ==
+            "#0 leaf data=3 grad=12\n"
+            "#1 mul data=9 grad=2 <- #0 #0\n"
+            "#2 add data=18 grad=1 <- #1 #1\n");
+
+        // string buffer in memory
+        std::ostringstream dot;
+        z.trace(dot, rahml::DotRenderer{});
+
+        const auto graph = dot.str();
+
+        assert(graph.starts_with("digraph ComputationGraph {\n"));
+        assert(graph.ends_with("}\n"));
+
+        // make sure it generated these things, npos for no position found
+        assert(graph.find("n0 -> n1 [label=\"left\"];")
+               != std::string::npos);
+
+        assert(graph.find("n0 -> n1 [label=\"right\"];")
+               != std::string::npos);
+
+        assert(graph.find("n1 -> n2 [label=\"left\"];")
+               != std::string::npos);
+
+        assert(graph.find("n1 -> n2 [label=\"right\"];")
+               != std::string::npos);
+
+        assert(x.grad() == 12.0 && a.grad() == 2.0);
+    }
 }
