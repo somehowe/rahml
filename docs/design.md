@@ -138,7 +138,7 @@ held by the layers and optimizer.
 ### 4.2 Automatic differentiation
 The previous example contains three unique nodes but four
 input edges. This distinction becomes particularly important
-when calculating gradients.
+when calculating gradients (because of gradient accumulation).
 
 Each arithmetic operator creates an appropriate derived Node
 object. For example, multiplying two Values creates a `MultNode`.
@@ -176,7 +176,56 @@ detached copy is an independent constant.
 
 ### 4.3 Modules and model composition
 
+I wanted to be able to take an entire neural network and use
+it as a layer inside another neural network. I used the
+**Composite design pattern** to accomplish this.
+
+`Sequential` inherits from `Module` and also contains a vector
+of `std::unique_ptr<Module>`. Its `forward()` method passes
+the outputs of each module to the next one, regardless of
+whether that module is a Linear layer, an activation function
+or another Sequential.
+
+Unlike the computation graph, each layer belongs to a single
+sequence, making `unique_ptr` appropriate here. I also disabled
+copying in Module because copying a layer's Value objects would
+silently share its trainable parameters with the original layer.
+
+I implemented `emplace()` using variadic templates and perfect
+forwarding so that clients can supply the arguments required
+by whichever layer they are constructing.
+
+One interesting problem was deciding what to do if two layers
+share a weight. Both uses should contribute to its gradient,
+but the optimizer should only update it once.
+`Sequential::parameters()` removes duplicates by comparing
+underlying node addresses, since two independent weights could
+happen to contain the same numerical value.
+
 ### 4.4 Training and optimization
+
+I used the **Strategy design pattern** to separate the training
+process from the choice of loss function and optimization
+algorithm. The Trainer stores references to these objects,
+leaving the client responsible for their lifetimes.
+
+For example, SGD updates each parameter using its current
+gradient. MomentumSGD additionally maintains a velocity for
+each parameter so that previous gradients influence future
+updates. The trainer simply calls `step()` in either case.
+
+Why clear gradients in both the optimizer and `backward()`?
+Suppose a parameter contributed to the previous batch's loss
+but was unused in the current batch. The current computation
+graph would never reach that parameter, so it could still
+contain its previous gradient. Calling `optimizer.zero_grad()`
+solves this problem.
+
+For mini-batch training, `train_epoch()` shuffles the examples
+and uses `std::span` to create views of the dataset without
+copying each batch. When reporting the epoch loss, I weight
+each batch's mean loss by its actual size to account for a
+potentially smaller final batch.
 
 ### 4.5 Exception safety and model persistence
 
