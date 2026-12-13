@@ -36,6 +36,12 @@ class Value {
     Value(std::shared_ptr<Node> node);
 public:
     explicit Value(double data);
+
+    // if we have a constant there is absolutely no need to calc gradient
+    // static means function belongs to class without and instance of it
+    static Value constant(double data);
+    bool requires_grad() const;
+
     double data() const;
     double grad() const;
     bool is_leaf() const; // as we need to know to make sure we don't update

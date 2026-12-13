@@ -11,13 +11,28 @@ import <vector>;
 struct Node { // abstract base class
     double data;
     double grad = 0.0;
+    bool tracks_grad = false;
     std::vector<std::shared_ptr<Node>> inputs; // the nodes that came
     // together to form it. Ex. y = x + z, y points at x and z
 
     // we need to own input list, so copy input
     explicit Node(double data, 
         std::vector<std::shared_ptr<Node>> inputs = {}) : 
-        data{data}, inputs{std::move(inputs)} {}
+        data{data}, inputs{std::move(inputs)} {
+        // if any of inputs needs grads then we should keep track of ours
+        // so we can do the chain rule and pass it down
+        // we have moved from the inputs to this->inputs
+        for (const auto &input : this->inputs) {
+            if (input->tracks_grad) tracks_grad = true;
+        }
+    }
+
+    // it decides for itself if it should add the grad instead of us having to 
+    // check for each type of node if it does
+    void add_grad(double amount) {
+        if (tracks_grad) grad += amount;
+    }
+
     virtual ~Node() = default;
     virtual void backward_step() = 0; // update inputs' gradients
     virtual void set_data(double) {
@@ -26,7 +41,10 @@ struct Node { // abstract base class
 };
 
 struct LeafNode final : Node {
-    explicit LeafNode(double data) : Node{data} {}
+    explicit LeafNode(double data, bool track = true) : Node{data} {
+        tracks_grad = track;
+    }
+
     void backward_step() override {} // do nothing b/c no inputs 
                                      // to send gradients too
     // we would not want to throw error when setting this data
@@ -44,8 +62,8 @@ struct AddNode final : Node {
         // ∂z/∂x = 1 (because y here would just be some constant)
         // now if a = 10 * z then ∂a/∂x = ∂a/∂z * ∂z/∂x
         // so we pass down what our current grad is too our kids
-        inputs[0]->grad += grad * 1;
-        inputs[1]->grad += grad * 1;
+        inputs[0]->add_grad(grad); // checks if it should be added
+        inputs[1]->add_grad(grad);
     }
 };
 
@@ -55,7 +73,7 @@ struct NegNode final : Node {
         // Ex. z = -x (in this example our node is currently z)
         // ∂z/∂x = -1, now if a = 10 * z then ∂a/∂x = ∂a/∂z * ∂z/∂x
         // thus we pass down what our grad is to our kids
-        inputs[0]->grad += grad * -1; // += -1 * grad
+        inputs[0]->add_grad(-grad); // += -1 * grad
     }
 };
 
@@ -68,8 +86,8 @@ struct MultNode final : Node {
         // assume y stays constant dz/dx = y (product rule)
         // if a = 10 * z then to find how x affects a we need to use chain rule
         // and distribute to kids: ∂a/∂x = ∂a/∂z * ∂z/∂x = grad * y->data
-        inputs[0]->grad += grad * inputs[1]->data;
-        inputs[1]->grad += grad * inputs[0]->data;
+        inputs[0]->add_grad(grad * inputs[1]->data);
+        inputs[1]->add_grad(grad * inputs[0]->data);
     }
 };
 
@@ -83,9 +101,9 @@ struct DivNode final : Node {
         // z = x / y (current node is z). ∂z/∂x = 1/y
         // ex. a = 10 * z so we are finding da/dx so using chain rule multiply
         // by grad
-        inputs[0]->grad += grad * (1.0 / y_data);
+        inputs[0]->add_grad(grad * (1.0 / y_data));
         // ∂z/∂y = x * -1/y^2
-        inputs[1]->grad += grad * (-x_data / (y_data * y_data));
+        inputs[1]->add_grad(grad * (-x_data / (y_data * y_data)));
     }
 };
 
@@ -95,7 +113,7 @@ struct TanhNode final : Node {
     void backward_step() override {
         // the derivative of tanh is 1 - tanh^2(x)
         // so using the chain rule:
-        inputs[0]->grad += grad * (1.0 - data * data);
+        inputs[0]->add_grad(grad * (1.0 - data * data));
     }
 };
 
@@ -106,7 +124,7 @@ struct ReLUNode final : Node {
         // when <= 0 this function is just y = 0 which has 0 slope
         // so we don't add gradient to this. when > 0 y = x so slope of 1
         if (data > 0.0) {
-            inputs[0]->grad += grad;
+            inputs[0]->add_grad(grad);
         }
     }
 };
@@ -136,6 +154,14 @@ Value::Value(std::shared_ptr<Node> node) : node{std::move(node)} {}
 
 Value::Value(double data) : node{std::make_shared<LeafNode>(data)} {}
 
+Value Value::constant(double data) {
+    return Value{std::make_shared<LeafNode>(data, false)};
+}
+
+bool Value::requires_grad() const {
+    return node->tracks_grad;
+}
+
 double Value::data() const {
     return node->data;
 }
@@ -162,6 +188,9 @@ void Value::zero_grad() {
 
 // backpropogation:
 void Value::backward() {
+    // no gradients to propagate if this value doesn't track gradients
+    if (!requires_grad()) return;
+
     std::unordered_set<Node *> seen;
     std::vector<std::shared_ptr<Node>> ordered;
     // find reachable nodes and make order
@@ -175,7 +204,7 @@ void Value::backward() {
     // propogate
     for (const auto &curr : ordered) {
         // correctly give grads to children
-        curr->backward_step();
+        if (curr->tracks_grad) curr->backward_step();
     }
 }
 
@@ -184,7 +213,8 @@ Value Value::operator+(const Value &other) const {
 }
 
 Value Value::operator+(double number) const {
-    return *this + Value{number};
+    // we don't need the grad for a constant
+    return *this + Value::constant(number);
 }
 
 Value Value::operator-() const {
@@ -197,7 +227,7 @@ Value Value::operator-(const Value &other) const {
 }
 
 Value Value::operator-(double number) const {
-    return *this - Value{number};
+    return *this - Value::constant(number);
 }
 
 Value Value::operator*(const Value &other) const {
@@ -206,7 +236,7 @@ Value Value::operator*(const Value &other) const {
 }
 
 Value Value::operator*(double number) const {
-    return *this * Value{number};
+    return *this * Value::constant(number);
 }
 
 Value Value::operator/(const Value &other) const {
@@ -214,7 +244,7 @@ Value Value::operator/(const Value &other) const {
 }
 
 Value Value::operator/(double number) const {
-    return *this / Value{number};
+    return *this / Value::constant(number);
 }
 
 Value Value::tanh() const {
@@ -231,7 +261,7 @@ Value operator+(double number, const Value &value) {
 
 Value operator-(double number, const Value &value) {
     // here the order does matter, we can't just redirect
-    return Value{number} - value;
+    return Value::constant(number) - value;
 }
 
 Value operator*(double number, const Value &value) {
@@ -239,7 +269,7 @@ Value operator*(double number, const Value &value) {
 }
 
 Value operator/(double number, const Value &value) {
-    return Value{number} / value;
+    return Value::constant(number) / value;
 }
 
 }
