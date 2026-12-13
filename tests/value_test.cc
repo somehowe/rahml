@@ -971,4 +971,45 @@ int main() {
 
         check_weights();
     }
+    // a shared node should be printed once but keep both input edges
+    {
+        Value x{3.0};
+        // z = x^2 + x^2
+        auto a = x * x;
+        auto z = a + a;
+
+        z.backward();
+
+        std::ostringstream text;
+        z.trace(text);
+
+        assert(text.str() ==
+            "#0 leaf data=3 grad=12\n"
+            "#1 mul data=9 grad=2 <- #0 #0\n"
+            "#2 add data=18 grad=1 <- #1 #1\n");
+
+        // string buffer in memory
+        std::ostringstream dot;
+        z.trace(dot, rahml::DotRenderer{});
+
+        const auto graph = dot.str();
+
+        assert(graph.starts_with("digraph ComputationGraph {\n"));
+        assert(graph.ends_with("}\n"));
+
+        // make sure it generated these things, npos for no position found
+        assert(graph.find("n0 -> n1 [label=\"left\"];")
+               != std::string::npos);
+
+        assert(graph.find("n0 -> n1 [label=\"right\"];")
+               != std::string::npos);
+
+        assert(graph.find("n1 -> n2 [label=\"left\"];")
+               != std::string::npos);
+
+        assert(graph.find("n1 -> n2 [label=\"right\"];")
+               != std::string::npos);
+
+        assert(x.grad() == 12.0 && a.grad() == 2.0);
+    }
 }
