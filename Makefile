@@ -6,7 +6,7 @@ RAHML_OBJS := build/rahml.o build/autograd.o build/layers.o build/training.o \
 
 .PHONY: all run clean test regression xor predict client
 
-all: build/demo
+all: build/demo build/tensor.o
 
 build:
 	mkdir -p build
@@ -15,8 +15,14 @@ build/headers.stamp: Makefile | build
 	$(CXX) $(CXXFLAGS) -x c++-system-header -c iostream memory vector \
 		utility cassert unordered_set algorithm string cmath stdexcept \
 		cstddef random span istream sstream fstream ostream limits \
-		unordered_map
+		unordered_map new array concepts
 	touch build/headers.stamp
+
+build/tensor.o: src/tensor.cc build/headers.stamp
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+build/tensor_test: tests/tensor_test.cc build/tensor.o
+	$(CXX) $(CXXFLAGS) $^ -o $@
 
 build/rahml.o: src/rahml.cc build/headers.stamp
 	$(CXX) $(CXXFLAGS) -c src/rahml.cc -o build/rahml.o
@@ -72,8 +78,9 @@ client: build/client
 run: build/demo
 	./build/demo 2 3
 
-test: build/test
+test: build/test build/tensor_test
 	./build/test
+	./build/tensor_test
 
 clean:
 	rm -rf build gcm.cache
