@@ -54,4 +54,48 @@ int main() {
     }
 
     std::cout << "tensor storage tests passed\n";
+    
+
+    // test multiplication:
+    // m and copy have different values at (1, 2)
+    const auto product = m * copy;
+
+    // make sure they do 8 * 7
+    assert(product(1, 2) == 56);
+
+    // same number of elements, different shapes
+    try {
+        Tensor<double, 2> other{{3, 2}};
+
+        // void for saying we don't need the result
+        (void)(m * other);
+        assert(false);
+    } catch (const std::invalid_argument &) {
+        // expected
+    }
+
+    // testing summing and hadamard product with dot product
+    Tensor<double, 1> v{{3}};
+
+    v(0) = 1;
+    v(1) = 2;
+    v(2) = 3;
+
+    const auto squares = v * v;
+
+    assert(squares(0) == 1);
+    assert(squares(1) == 4);
+    assert(squares(2) == 9);
+
+    const auto loss = squares.sum();
+
+    assert(loss.numel() == 1);
+    assert(loss() == 14);
+
+    std::cout << "sum([1, 2, 3] squared) = "
+              << loss() << " (expected 14)\n";
+    // x has one nonzero element, 42
+    const auto total = (x * x).sum();
+
+    assert(total() == 1764);
 }

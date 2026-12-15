@@ -46,7 +46,7 @@ public:
     // make sure shape each element greater than 0 and not too big
     // and then resize our data_ vector to hold all of this
     explicit Tensor(Shape shape) : shape_{shape} {
-        std::size_t count = 1;
+        std::size_t count = 1; // size 1 if just a scalar
 
         for (auto dim : shape_) {
             if (dim == 0) {
@@ -108,6 +108,41 @@ public:
             static_cast<std::size_t>(index)...
         }));
     }
+
+    // multiply corresponding elements (Hadamard product)
+    // The injected class name Tensor refers to 
+    // Tensor<T, NumDim> (the current instance),
+    Tensor operator*(const Tensor &other) const {
+        if (shape_ != other.shape_) {
+            throw std::invalid_argument{
+                "tensor shapes must match"
+            };
+        }
+
+        Tensor result{shape_};
+
+        for (std::size_t i = 0; i < numel(); ++i) {
+            result.data_[i] = data_[i] * other.data_[i];
+        }
+
+        return result;
+    }
+
+    // add up all the elements to get a scalar
+    // a tensor will let us attach computation graph info
+    Tensor<T, 0> sum() const {
+        T total{}; // initialize to 0
+
+        for (T value : data_) {
+            total += value;
+        }
+
+        Tensor<T, 0> result{{}}; // 0 dimensions so empty shape
+        result() = total;
+
+        return result;
+    }
+
 };
 
 } // namespace rahml::tensor
