@@ -3,39 +3,29 @@
 **CS246E Final Design Document | Ryan Howe**
 
 ## 1. Introduction
-I built rahml so that someone could put together and train a
-neural network in C++20 without having to calculate derivatives
-by hand.
 
-Even the small neural network I used to learn XOR has 33 trainable
-parameters. Every time we train it, we need to know how changing
-each of these numbers would affect our error.
-
-The main idea behind rahml is to keep track of the calculations
-that produced a particular number. Starting at the error, we can
-then follow these calculations backwards to determine all 33
-derivatives in a single pass. This is called reverse-mode
-automatic differentiation.
+I built rahml so that someone could train a neural network in C++20
+without having to calculate derivatives by hand. Even my small XOR model
+has 33 weights and biases. To decide how to update them, I need to know
+how each one affects the error. By recording the calculations that
+produced the error and following them backwards, rahml finds all 33
+derivatives in one pass. This is called **reverse-mode automatic
+differentiation**.
 
 ## 2. Overview
 
-### Training a neural network
-The following is a simplified version of `examples/xor.cc`
-showing how someone could construct a neural network and perform
-one training update.
+For XOR, I want the network to predict 1 when the inputs differ and
+−1 when they match. Here is one training update using the model from
+`examples/xor.cc`.
 
 ```cpp
 std::mt19937 rng{42};
-
-// the model makes the predictions
 rahml::Sequential model;
 model.emplace<rahml::Linear>(2, 8, rng);
 model.emplace<rahml::Tanh>();
 model.emplace<rahml::Linear>(8, 1, rng);
 
-// loss measures the prediction errors
 rahml::MeanSquaredError loss;
-// optimizer updates the parameters
 rahml::SGD optimizer{model.parameters(), 0.2};
 rahml::Trainer trainer{model, loss, optimizer};
 
@@ -43,41 +33,43 @@ std::vector<rahml::Example> batch{
     {{0, 0}, {-1}}, {{0, 1}, {1}},
     {{1, 0}, {1}},  {{1, 1}, {-1}}
 };
-
-// goes through all examples, avg loss, runs backprop, updates parameters, and
-// returns average loss from the before the update
 double mse = trainer.train_batch(batch);
 ```
 
-Consider the second example. Our inputs are 0 and 1, so we want
-our network to predict 1.
+Take the second example, `(0, 1)`. Each of the eight hidden neurons
+computes a weighted sum plus a bias. Here the first input is zero,
+so each neuron gives us its second weight plus its bias. `Tanh`
+applies a nonlinear function to these eight results and the last
+layer combines them into one prediction. Without `Tanh`, the two
+`Linear` layers would collapse into one, which cannot learn XOR.
 
-The first Linear layer calculates eight weighted sums, each
-with its own bias. Tanh applies a nonlinear function to each
-of these numbers and the final Linear layer combines them into
-a single prediction.
+`Trainer` averages the four squared errors. This average is still a
+`Value`, so it remembers how each prediction contributed to the error.
+The trainer clears old gradients and calls `backward()` on the average.
+Here, stochastic gradient descent (SGD) subtracts 0.2 times each
+parameter's gradient from that parameter. The returned `mse` is the
+error **before** the update.
 
-The trainer does this for all four examples and calculates the
-average squared error. This average is still a `Value` object,
-meaning it remembers the calculations that produced it.
+## 3. Structure of the library
 
-The trainer clears the old gradients, calls `backward()` on the
-average and asks the optimizer to update the parameters. The
-returned `mse` is the error before this update.
+The client owns the model, loss and optimizer. `Trainer` borrows all
+three and builds a fresh computation graph for each batch.
+`Module::forward()` returns a vector of `Value` objects.
+`Loss::evaluate()` compares them with the targets and returns a
+single `Value` for that example.
 
-Repeating this process allows the network to learn.
-
-### Structure of the library
-
-## 3. Updated UML
+For example, I wrote a `Square` layer in `examples/two_output_regression.cc`.
+Its `forward()` multiplies each input by itself. The multiplication rule
+already gives me the derivative, and `parameters()` returns an empty
+vector because there is nothing to learn in this layer. I put `Square`
+between two linear layers and used the same trainer to predict both the
+sum and the difference of two numbers.
 
 ## 4. Design
 
 ### 4.1 Computation graph ownership
-One of the first problems I encountered was deciding who should
-own the intermediate calculations in a computation graph.
 
-Consider the following function.
+Who owns the multiplication once this function returns?
 
 ```cpp
 rahml::Value twice_square(rahml::Value x) {
@@ -86,199 +78,144 @@ rahml::Value twice_square(rahml::Value x) {
 }
 ```
 
-Suppose a client then does the following.
+Suppose I pass in `x` with a value of 3 and call `backward()` on the
+result. The local variable `a` is already gone. I still need the
+multiplication, and I want the gradient to end up in the caller's `x`.
 
-```cpp
-rahml::Value x{3.0};
-auto z = twice_square(x);
-z.backward();
-```
+A `Value` holds a `std::shared_ptr<Node>`. Passing `x` by value copies
+the handle, so both copies refer to the same gradient. The addition
+node holds two pointers to the multiplication node, keeping it alive.
+Each operation owns only earlier nodes, so these links cannot form a
+cycle.
 
-By the time we call `backward()`, the local variable `a` has
-already gone out of scope. However, we still need the
-multiplication that produced it to calculate the derivative
-of `z` with respect to `x`.
-
-I decided to separate the object that the client interacts
-with from the underlying computation graph. A `Value` is
-essentially a small handle containing a `std::shared_ptr<Node>`.
-
-Passing `x` by value copies this handle. Consequently, the
-original `x` and the copy inside the function refer to the
-same node and accumulate gradients in the same place.
-
-Each operation node also stores shared pointers to the nodes
-that produced its inputs. When `a` goes out of scope, the
-addition node still holds two references to the multiplication
-node, keeping it alive.
-
-I considered using `unique_ptr` to manage the nodes. However,
-a computation graph is not necessarily a tree. Two operations
-can depend on the same intermediate result, so giving each
-operation exclusive ownership of its inputs would be problematic.
-
-Another option would have been to create a separate graph
-object responsible for owning all the nodes. This could reduce
-the overhead of reference counting, but would introduce another
-lifetime to manage. For example, what should happen if a client
-keeps a Value after the graph object is destroyed?
-
-I decided that the overhead of `shared_ptr` was a reasonable
-tradeoff for allowing clients to freely copy and return Values.
-
-An important detail is that each operation only owns references
-to previously created nodes. Since there are no owning references
-back to the result, these relationships cannot form cycles.
-
-Consequently, intermediate nodes are automatically released
-when their last owners disappear. The model's weights and
-biases remain alive between batches because they are still
-held by the layers and optimizer.
+A single graph owner could save the cost of reference counting, but
+then a client keeping an intermediate result would also have to keep
+the graph alive. With shared ownership, unused intermediates disappear
+after each batch. The layers and optimizer keep the parameters alive.
 
 ### 4.2 Automatic differentiation
-The previous example contains three unique nodes but four
-input edges. This distinction becomes particularly important
-when calculating gradients (because of gradient accumulation).
 
-Each arithmetic operator creates an appropriate derived Node
-object. For example, multiplying two Values creates a `MultNode`.
-Each derived class implements a virtual `backward_step()` method
-which describes how to pass its gradient to its inputs.
+There are **three nodes and four input edges** in `twice_square`.
+In `src/autograd.cc`, `collect_nodes()` visits each node once by address
+and appends it after its inputs. Reversing this order lets each node
+receive all its contributions before its virtual `backward_step()`
+passes them to its inputs.
 
-In `src/autograd.cc`, `collect_nodes()` performs a depth-first
-traversal of the computation graph. An `unordered_set` of node
-addresses prevents us from visiting the same node multiple
-times. Each node is appended to a vector after all of its
-inputs have been visited.
+The result starts with gradient 1. Each input of the addition
+contributes 1 to `a`, giving 2. The multiplication then contributes
+$2 \times 3 = 6$ to each input. Both inputs are `x`, so its gradient is
+**12**. Each input edge matters, even when two edges share a node.
 
-This gives us a topological ordering of the graph. Processing
-this ordering backwards ensures that each node receives all
-of its gradient contributions before passing them to its
-own inputs.
-
-In our example, we start by setting the gradient of `z` to 1.
-
-Since both inputs of the addition refer to `a`, each contributes
-1 to its gradient, giving us a total of 2.
-
-The multiplication then contributes $2 \times 3 = 6$ to each
-of its inputs. Both inputs refer to `x`, so its final gradient
-is 12.
-
-This is why we visit each node once while still processing
-every input edge. Removing duplicate inputs would give us an
-incorrect derivative.
-
-The client can also choose which paths contribute gradients.
-For example, `x.detach() * x` still evaluates to 9 when `x`
-is 3, but its derivative with respect to `x` is 3 because the
-detached copy is an independent constant.
+The client can stop a gradient explicitly. At `x = 3`, both `x * x`
+and `x.detach() * x` evaluate to 9. Their gradients are 6 and 3
+respectively, since `detach()` makes the first operand a constant.
 
 ### 4.3 Modules and model composition
 
-I wanted to be able to take an entire neural network and use
-it as a layer inside another neural network. I used the
-**Composite design pattern** to accomplish this.
+I used the **Composite pattern** so I could put an entire network
+inside another one. `Sequential` is a `Module` and owns its children
+through `std::unique_ptr<Module>`. Its variadic `emplace()` uses perfect
+forwarding to construct each layer before inserting it. If construction
+throws, the sequence stays intact.
 
-`Sequential` inherits from `Module` and also contains a vector
-of `std::unique_ptr<Module>`. Its `forward()` method passes
-the outputs of each module to the next one, regardless of
-whether that module is a Linear layer, an activation function
-or another Sequential.
-
-Unlike the computation graph, each layer belongs to a single
-sequence, making `unique_ptr` appropriate here. I also disabled
-copying in Module because copying a layer's Value objects would
-silently share its trainable parameters with the original layer.
-
-I implemented `emplace()` using variadic templates and perfect
-forwarding so that clients can supply the arguments required
-by whichever layer they are constructing.
-
-One interesting problem was deciding what to do if two layers
-share a weight. Both uses should contribute to its gradient,
-but the optimizer should only update it once.
-`Sequential::parameters()` removes duplicates by comparing
-underlying node addresses, since two independent weights could
-happen to contain the same numerical value.
+I disabled copying in `Module` because copying a layer's `Value` objects
+would silently share its weights. When two layers deliberately share a
+weight, both uses contribute to its gradient, but the optimizer should
+update it once. `Sequential::parameters()` removes duplicates by node
+address because two independent weights can both happen to be 3.
 
 ### 4.4 Training and optimization
 
-I used the **Strategy design pattern** to separate the training
-process from the choice of loss function and optimization
-algorithm. The Trainer stores references to these objects,
-leaving the client responsible for their lifetimes.
+I used the **Strategy pattern** for the loss and optimizer. With
+`MomentumSGD`, each parameter has a velocity that carries information
+from earlier gradients into the next update. The trainer still just
+calls `step()`.
 
-For example, SGD updates each parameter using its current
-gradient. MomentumSGD additionally maintains a velocity for
-each parameter so that previous gradients influence future
-updates. The trainer simply calls `step()` in either case.
+Why clear gradients twice? `backward()` clears only reachable nodes.
+If a weight was used in the previous batch and skipped in this one,
+it could still have its old gradient. `optimizer.zero_grad()` clears
+every parameter the optimizer could update.
 
-Why clear gradients in both the optimizer and `backward()`?
-Suppose a parameter contributed to the previous batch's loss
-but was unused in the current batch. The current computation
-graph would never reach that parameter, so it could still
-contain its previous gradient. Calling `optimizer.zero_grad()`
-solves this problem.
-
-For mini-batch training, `train_epoch()` shuffles the examples
-and uses `std::span` to create views of the dataset without
-copying each batch. When reporting the epoch loss, I weight
-each batch's mean loss by its actual size to account for a
-potentially smaller final batch.
+`train_epoch()` shuffles the examples and uses `std::span` to take
+batches without copying them. I weight each batch's mean loss by
+its size so a final batch of one example counts a quarter as much
+as a batch of four.
 
 ### 4.5 Exception safety and model persistence
 
-The linear regression example trains a model using data loaded
-from a CSV file. After learning $y = 2x + 1$, the program saves
-its parameters. A separate program constructs a model with the
-same architecture, loads these parameters and makes predictions
-on new inputs.
+`load_csv()` checks the number of columns and reports the row of a
+malformed field. The regression client trains on $y = 2x + 1$ and saves
+the weights. A second process rebuilds the same model, loads those
+weights and predicts 9 for a new input of 4.
 
-I wanted `load_weights()` to provide the **strong exception
-guarantee** with respect to the model.
+Suppose a file contains a new weight of 99 followed by an invalid bias.
+Updating as I read would leave the model half changed. A backup made by
+copying `Value` objects would change along with it. In `src/weights.cc`,
+I read the numbers into a temporary vector of doubles, check the entire
+file and verify that every parameter is a leaf before changing any of them.
+This gives `load_weights()` the **strong exception guarantee** for the model.
 
-Suppose our model has a weight of 2 and a bias of 1. If a file
-contains a new weight of 99 followed by an invalid bias,
-updating each parameter as we read it would leave the model
-partially modified.
+I used **RAII** for a related problem in `check_gradients()`. To check
+a derivative numerically, I evaluate the loss just above and below
+the parameter's current value. A local `Restore` object puts the
+original number back in its destructor even if the evaluation throws.
 
-Even making a backup by copying the original vector of Values
-would fail because the copies share the same underlying nodes.
+### 4.6 N-dimensional tensors
 
-Instead, I read the parameters into a temporary vector of
-doubles and validate the entire file before modifying the model.
+In `src/tensor.cc`, `Tensor<T, NumDim>` fixes the element type and
+number of dimensions at compile time. I store the shape in a
+`std::array` and the elements in one contiguous `std::vector<T>`.
+A constraint on `operator()` checks the number of indices at compile
+time. The sizes are supplied at runtime, so I check each index
+against its dimension as I calculate the offset.
 
-I also used **RAII** in my numerical gradient checker. Checking
-each derivative requires temporarily changing a parameter.
-A local `Restore` object restores its original value in its
-destructor, even if the client's evaluation function throws
-an exception.
-
-### 4.6 Computation graph visualization
-
-I wanted clients to be able to visualize their computation
-graphs without giving them access to the underlying Node
-objects.
-
-`Value::trace()` reuses the topological traversal described in
-section 4.2 and creates a vector of `TraceNode` objects
-containing the information needed for display. Each node's
-position in the vector becomes its ID.
-
-I used the **Strategy pattern** again by introducing an abstract
-`GraphRenderer` class with two concrete implementations,
-`TextRenderer` and `DotRenderer`.
-
-Creating this representation requires additional memory when
-tracing a graph, but allows someone to implement another output
-format without allowing them to modify the automatic differentiation engine.
-For example, they could make mermaid syntax if they wanted.
+For a tensor of shape `{2, 3, 4}`, each slice has 12 elements. Writing
+42 to `x(1, 0, 2)` skips one slice and two more elements, so
+`x.values()[14]` is 42. The same indexing loop works for any rank.
 
 ### 4.7 Changes from the original design
 
+My first UML included templates for custom unary and binary operations.
+Composing existing operations was enough for `Square`, so I left those
+templates out. I also split the proposed `Trainer::fit()` into
+`train_batch()` and `train_epoch()` so the client controls when to
+report progress.
+
+I spent longer than planned on the scalar library and its clients.
+My original design included a tensor computation graph and learned
+word embeddings. The standalone tensor module handles storage and
+indexing. In a small word prediction experiment, a network built with
+the scalar library memorized four training phrases.
+
 ## 5. Extra Credit Features
 
-## 6. What would I have done differently?
+**Graphviz output.** I extended the text trace with a second rendering
+strategy. `Value::trace()` gives each node its position in the topological
+order as an ID. Both renderers read a span of `TraceNode` snapshots,
+keeping the graph private. Run `./build/demo --dot` to see how
+`DotRenderer` represents `x * x` with one node for `x` and two edges
+labelled left and right.
 
-## 7. Conclusion
+**Memory management.** Vectors and smart pointers own the storage.
+I use raw node pointers only to compare identities. LeakSanitizer
+reported no leaks in the scalar tests or demos.
+
+## 6. Final Question
+
+**What would I have done differently if I could start over?**
+
+On A2, I didn't write any tests for my deque. I had a ton of bugs and it was easier to just start over.
+That cost me about
+15 extra hours. With rahml, I think I went a little too far in the
+other direction.
+
+For example, I tested whether `check_gradients()` evaluates the loss
+exactly 15 times for a network with seven parameters. A different
+way of approximating derivatives could break that test even if every
+gradient was correct. I'd keep the test that forces an exception
+halfway through and checks that every weight and bias gets restored.
+Otherwise, someone could change their model just by checking it.
+
+Once XOR worked, my next test would have been a small word predictor.
+That would have shown me much earlier how quickly the graph grows
+when every scalar operation creates a node.
