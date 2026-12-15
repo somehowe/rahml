@@ -10,7 +10,7 @@ import <vector>;
 
 export namespace rahml::tensor {
 
-// concept that makes sure that this is either a double or a float for T
+// restrict T to floating-point types (concept)
 template <std::floating_point T, std::size_t NumDim>
 class Tensor {
 public:
@@ -31,6 +31,11 @@ private:
                 };
             }
 
+            // Example: shape_ = {3, 5, 6}, index = {2, 3, 4}
+            // ((0 * 3 + 2) * 5 + 3) * 6 + 4 = 82
+            // 2 * 5 * 6 skips two entire layers,
+            // 3 * 6 skips three additional rows,
+            // and +4 moves four columns to the right.
             pos = pos * shape_[i] + index[i];
         }
 
@@ -38,6 +43,8 @@ private:
     }
 
 public:
+    // make sure shape each element greater than 0 and not too big
+    // and then resize our data_ vector to hold all of this
     explicit Tensor(Shape shape) : shape_{shape} {
         std::size_t count = 1;
 
@@ -48,6 +55,8 @@ public:
                 };
             }
 
+            // dim * count should not be greater than the max size a vector
+            //   can hold. We divide to prevent overflow
             if (dim > data_.max_size() / count) {
                 throw std::length_error{"tensor too large"};
             }
@@ -66,22 +75,32 @@ public:
         return data_.size();
     }
 
+    // return a non-owning view of the underlying vector mainly allowing for
+    // reading. Span instead of reference because we don't want them to be
+    // able to push_back, we want to keep our invariant (right size)
     std::span<T> values() {
         return data_;
     }
 
+    // same as above except when called on constant tensor, we won't let them
+    // modify it
     std::span<const T> values() const {
         return data_;
     }
 
+    // integral = integer type as these are going to be the coordinates of the
+    // data we want to access. The number of coordinates should be same
+    // as the number of dimensions
     template <std::integral... Index>
         requires (sizeof...(Index) == NumDim)
     T &operator()(Index... index) {
+        // we need to convert it into the right place for our 1d array
         return data_.at(offset({
             static_cast<std::size_t>(index)...
         }));
     }
 
+    // same thing but for when the vector is const and client can't modify
     template <std::integral... Index>
         requires (sizeof...(Index) == NumDim)
     const T &operator()(Index... index) const {
