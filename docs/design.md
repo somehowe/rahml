@@ -173,6 +173,9 @@ For a tensor of shape `{2, 3, 4}`, each slice has 12 elements. Writing
 42 to `x(1, 0, 2)` skips one slice and two more elements, so
 `x.values()[14]` is 42. The same indexing loop works for any rank.
 
+Elementwise multiplication preserves the shape, while `sum()` returns
+a rank-zero tensor. For `v = [1, 2, 3]`, `(v * v).sum()` gives 14.
+
 ### 4.7 Changes from the original design
 
 My first UML included templates for custom unary and binary operations.
@@ -181,11 +184,17 @@ templates out. I also split the proposed `Trainer::fit()` into
 `train_batch()` and `train_epoch()` so the client controls when to
 report progress.
 
+My original UML gave `Tensor` responsibility for both storage and
+automatic differentiation. That raised a question about copying.
+If I copy a matrix and change an entry, I want the original left
+alone. If I pass a weight to an optimizer, I want the model to see
+the update. I kept `Tensor` copies independent. In my revised design,
+copies of a `Variable` would share a computation node and its gradient.
+
 I spent longer than planned on the scalar library and its clients.
-My original design included a tensor computation graph and learned
-word embeddings. The standalone tensor module handles storage and
-indexing. In a small word prediction experiment, a network built with
-the scalar library memorized four training phrases.
+My original word prediction design included learned embeddings.
+In a smaller experiment, a network built with the scalar library
+memorized four training phrases.
 
 ## 5. Extra Credit Features
 
@@ -219,3 +228,8 @@ Otherwise, someone could change their model just by checking it.
 Once XOR worked, my next test would have been a small word predictor.
 That would have shown me much earlier how quickly the graph grows
 when every scalar operation creates a node.
+
+I'd also try using runtime polymorphism to give trainable parameters
+a common interface. A weight matrix and a bias vector have different
+types because of their ranks, but an optimizer could update both in
+the same loop.
