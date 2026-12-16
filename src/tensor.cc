@@ -10,6 +10,7 @@ import <vector>;
 import <memory>;
 import <utility>;
 import <unordered_set>;
+import <cmath>;
 
 export namespace rahml::tensor {
 
@@ -405,6 +406,40 @@ struct BiasNode final : TensorNode<T, 2> {
     }
 };
 
+// apply tanh independently to every element
+template <std::floating_point T, std::size_t N>
+struct TanhNode final : TensorNode<T, N> {
+    using Ptr = std::shared_ptr<TensorNode<T, N>>;
+
+    Ptr input;
+
+    explicit TanhNode(Ptr x)
+        : TensorNode<T, N>{x->data}, input{x} {
+
+        // calculate tanh for every entry in the tensor
+        for (T &value : this->data.values()) {
+            value = std::tanh(value);
+        }
+    }
+
+    std::vector<Node *> inputs() const override {
+        return {input.get()};
+    }
+
+    void backward_step() override {
+        // auto will be a span, non-owning view
+        const auto y = this->data.values();
+        const auto g = this->grad.values();
+        auto dx = input->grad.values();
+
+        // derivative of tanh is 1 - tanh^2
+        // dL/dx = dL/dy * (1 - y^2)
+        for (std::size_t i = 0; i < y.size(); ++i) {
+            dx[i] += g[i] * (T{1} - y[i] * y[i]);
+        }
+    }
+};
+
 } // namespace rahml::tensor::detail
 
 
@@ -474,6 +509,13 @@ public:
         return Variable{
             std::make_shared<detail::BiasNode<T>>(
                 node_, bias.node_)
+        };
+    }
+
+    // tanh preserves the shape and rank of the input
+    Variable tanh() const {
+        return Variable{
+            std::make_shared<detail::TanhNode<T, N>>(node_)
         };
     }
 

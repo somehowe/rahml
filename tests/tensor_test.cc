@@ -3,6 +3,7 @@ import <cassert>;
 import <iostream>;
 import <span>;
 import <stdexcept>;
+import <cmath>;
 
 using rahml::tensor::Tensor;
 using rahml::tensor::Variable;
@@ -182,15 +183,21 @@ int main() {
               << dw(2, 1) << "] (expected [6, 8])\n";
     
 
-    // add a bias to each output neuron
+    // add a bias to each output neuron 
+    // [1 -1]
     Tensor<double, 1> b{{2}};
     b(0) = 1;
     b(1) = -1;
 
     Variable<double, 1> bias{b};
 
+    // y is [2 1]
+    //      [1 3]
     const auto z = y.add_bias(bias);
     const auto before = (z * z).sum();
+    // z should be [3 0]
+    //             [2 2]
+    // so before should be 17
 
     before.backward();
 
@@ -202,16 +209,53 @@ int main() {
     // both training examples contribute to the bias
     assert(bias.grad()(0) == 10 && bias.grad()(1) == 4);
 
-    // gradients should also propagate through matmul
+    // X = [[1, 0, 1],
+    //      [0, 1, 1]]
+    //
+    // W = [[1, 0], 
+    //      [0, 2],
+    //      [1, 1]]
+    //
+    // Y = XW = [[2, 1],
+    //           [1, 3]]
+    // backpropagate through Y = XW, where dL/dW = X^T * dL/dY.
+    // since L = sum(Z * Z) and Z = Y + bias, dL/dY = 2Z = [[6, 0], [4, 4]].
+    // the third input feature is 1 for both training examples, so:
+    // dL/dW(2, 0) = 1*6 + 1*4 = 10
+    // dL/dW(2, 1) = 1*0 + 1*4 = 4
     assert(params.grad()(2, 0) == 10 && params.grad()(2, 1) == 4);
 
     std::cout << "bias gradient = [" << bias.grad()(0) << ", "
               << bias.grad()(1) << "] (expected [10, 4])\n";
 
     try {
-        (void)y.add_bias(w);
+        (void)y.add_bias(w); // not a valid bias
         assert(false);
     } catch (const std::invalid_argument &) {
         // w has three entries but y only has two columns
+    }
+
+    // tanh test
+    {
+        // apply tanh to an independent vector
+        Tensor<double, 1> data{{2}};
+        data(1) = 2;
+
+        Variable<double, 1> x{data};
+        const auto y = x.tanh();
+
+        y.sum().backward();
+
+        // tanh(0) = 0 and its derivative at 0 is 1
+        assert(y.data()(0) == 0);
+        assert(x.grad()(0) == 1);
+
+        // check a nonzero input too
+        assert(std::abs(y.data()(1) - 0.96402758) < 1e-7);
+        assert(std::abs(x.grad()(1) - 0.07065082) < 1e-7);
+
+        std::cout << "tanh(2) = " << y.data()(1)
+                  << ", derivative = " << x.grad()(1)
+                  << " (expected 0.964028, 0.0706508)\n";
     }
 }
