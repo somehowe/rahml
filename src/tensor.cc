@@ -162,6 +162,32 @@ public:
         return result;
     }
 
+    // (m x k) times (k x n) gives (m x n)
+    Tensor matmul(const Tensor &other) const requires (NumDim == 2) {
+        if (shape_[1] != other.shape_[0]) {
+            throw std::invalid_argument{
+                "matmul dimensions must match"
+            };
+        }
+
+        Tensor result{{shape_[0], other.shape_[1]}};
+
+        // our very slow n^3 matmul, maybe openBLAS later
+        for (std::size_t i = 0; i < shape_[0]; ++i) {
+            for (std::size_t j = 0; j < other.shape_[1]; ++j) {
+                T total{};
+
+                for (std::size_t k = 0; k < shape_[1]; ++k) {
+                    total += (*this)(i, k) * other(k, j);
+                }
+
+                result(i, j) = total;
+            }
+        }
+
+        return result;
+    }
+
 };
 
 } // namespace rahml::tensor

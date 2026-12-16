@@ -130,4 +130,30 @@ int main() {
     (a * a).sum().backward();
 
     assert(g(0) == 4 && g(1) == 32 && g(2) == 108);
+
+    // two examples, each with three features
+    Tensor<double, 2> batch{{2, 3}};
+    batch(0, 0) = 1;
+    batch(0, 2) = 1;
+    batch(1, 1) = 1;
+    batch(1, 2) = 1;
+
+    Tensor<double, 2> weights{{3, 2}};
+    weights(0, 0) = 1;
+    weights(1, 1) = 2;
+    weights(2, 0) = 1;
+    weights(2, 1) = 1;
+
+    const auto scores = batch.matmul(weights);
+
+    assert(scores.shape()[0] == 2 && scores.shape()[1] == 2);
+    assert(scores(0, 0) == 2 && scores(0, 1) == 1);
+    assert(scores(1, 0) == 1 && scores(1, 1) == 3);
+
+    try {
+        (void)batch.matmul(batch);
+        assert(false);
+    } catch (const std::invalid_argument &) {
+        // (2 x 3) times (2 x 3) is invalid
+    }
 }
