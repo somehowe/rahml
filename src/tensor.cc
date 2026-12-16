@@ -11,6 +11,7 @@ import <memory>;
 import <utility>;
 import <unordered_set>;
 import <cmath>;
+import <limits>;
 
 export namespace rahml::tensor {
 
@@ -445,8 +446,8 @@ template <std::floating_point T>
 struct EmbeddingNode final : TensorNode<T, 2> {
     using Ptr = std::shared_ptr<TensorNode<T, 2>>;
 
-    Ptr table;
-    std::vector<std::size_t> ids;
+    Ptr table; // embedding table
+    std::vector<std::size_t> ids; // word Ids
 
     // take sequence of word ids, retrieve embeddings, and combine into matrix
     static Tensor<T, 2> lookup(const Tensor<T, 2> &weights, // embedding
@@ -476,6 +477,7 @@ struct EmbeddingNode final : TensorNode<T, 2> {
         return result;
     }
 
+    // copy word IDs because the caller could chang og data before backprop
     EmbeddingNode(Ptr w, std::span<const std::size_t> words,
                   std::size_t context)
         : TensorNode<T, 2>{lookup(w->data, words, context)},
@@ -489,6 +491,8 @@ struct EmbeddingNode final : TensorNode<T, 2> {
         const auto width = table->data.shape()[1];
         const auto g = this->grad.values();
 
+        // just use chain rule no other operations done on it
+        // we accumulate because one id could be use multiple times
         for (std::size_t i = 0; i < ids.size(); ++i) {
             for (std::size_t j = 0; j < width; ++j) {
                 table->grad(ids[i], j) += g[i * width + j];
@@ -573,6 +577,16 @@ public:
     Variable tanh() const {
         return Variable{
             std::make_shared<detail::TanhNode<T, N>>(node_)
+        };
+    }
+
+    // look up the embedding for each word and combine
+    // consecutive words into training examples
+    Variable embedding(std::span<const std::size_t> ids,
+                       std::size_t context) const requires (N == 2) {
+        return Variable{
+            std::make_shared<detail::EmbeddingNode<T>>(
+                node_, ids, context)
         };
     }
 

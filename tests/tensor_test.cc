@@ -4,6 +4,7 @@ import <iostream>;
 import <span>;
 import <stdexcept>;
 import <cmath>;
+import <cstddef>;
 
 using rahml::tensor::Tensor;
 using rahml::tensor::Variable;
@@ -259,26 +260,33 @@ int main() {
                   << " (expected 0.964028, 0.0706508)\n";
     }
 
-
+    // test embedding lookup, gradient accumulation for repeated word IDs,
+    // and an SGD update to the embedding table.
     {
         Tensor<double, 2> data{{3, 1}};
         data(1, 0) = 5;
         data(2, 0) = 9;
+        // 3 words in vocab [0, 5, 9]
 
+        // make table trainable
         Variable<double, 2> table{data};
 
+        // 2 training examples, context length of 2 (think of them as words)
         const std::size_t ids[]{1, 2, 1, 0};
 
+        // [[5, 9], [5, 0]] expected
         const auto x = table.embedding(ids, 2);
 
         assert(x.data()(0, 0) == 5);
         assert(x.data()(0, 1) == 9);
 
+        // L = 19 each occurence contributes grad of one
         x.sum().backward();
 
         // word 1 appeared twice
         assert(table.grad()(1, 0) == 2);
 
+        // do the updates with learning parameter of 1/2
         table.step(0.5);
 
         // 5 - 0.5 * 2 = 4
