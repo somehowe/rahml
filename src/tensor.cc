@@ -284,3 +284,37 @@ struct SumNode final : TensorNode<T, 0> {
 };
 
 } // namespace rahml::tensor::detail
+
+
+
+// This is the public way that the client can construct the 
+// computation graph
+export namespace rahml::tensor {
+
+template <std::floating_point T, std::size_t N>
+class Variable {
+    // every valid specialization is a friend of this class
+    template <std::floating_point, std::size_t>
+    friend class Variable;
+
+    using TypedNode = detail::TensorNode<T, N>;
+    using Leaf = detail::TensorLeafNode<T, N>;
+
+    std::shared_ptr<TypedNode> node_;
+
+    explicit Variable(std::shared_ptr<TypedNode> node)
+        : node_{std::move(node)} {}
+
+public:
+    explicit Variable(Tensor<T, N> value)
+        : node_{std::make_shared<Leaf>(std::move(value))} {}
+
+    const Tensor<T, N> &data() const {
+        return node_->data;
+    }
+
+    const Tensor<T, N> &grad() const {
+        return node_->grad;
+    }
+
+}
