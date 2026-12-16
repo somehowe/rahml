@@ -188,6 +188,19 @@ public:
         return result;
     }
 
+    // exchange the rows and columns of a matrix
+    Tensor transpose() const requires (NumDim == 2) {
+        Tensor result{{shape_[1], shape_[0]}};
+
+        for (std::size_t i = 0; i < shape_[0]; ++i) {
+            for (std::size_t j = 0; j < shape_[1]; ++j) {
+                result(j, i) = (*this)(i, j);
+            }
+        }
+
+        return result;
+    }
+
 };
 
 } // namespace rahml::tensor
@@ -309,6 +322,34 @@ struct SumNode final : TensorNode<T, 0> {
     }
 };
 
+// matrix multiplication Y = XW
+// must be of rank 2 because matmul only works matrices
+template <std::floating_point T>
+struct MatMulNode final : TensorNode<T, 2> {
+    using Ptr = std::shared_ptr<TensorNode<T, 2>>;
+
+    Ptr left, right;
+
+    MatMulNode(Ptr a, Ptr b)
+        : TensorNode<T, 2>{a->data.matmul(b->data)},
+          left{a}, right{b} {}
+
+    std::vector<Node *> inputs() const override {
+        return {left.get(), right.get()};
+    }
+
+    void backward_step() override {
+        // Y = XW and g is dL/dY
+        const auto &g = this->grad;
+
+        // dL/dX = g @ W transpose
+        left->grad += g.matmul(right->data.transpose());
+
+        // dL/dW = X transpose @ g
+        right->grad += left->data.transpose().matmul(g);
+    }
+};
+
 } // namespace rahml::tensor::detail
 
 
@@ -360,6 +401,14 @@ public:
     Variable operator*(const Variable &other) const {
         return Variable{
             std::make_shared<detail::MulNode<T, N>>(
+                node_, other.node_)
+        };
+    }
+
+    // matrix multiplication is only available for matrices
+    Variable matmul(const Variable &other) const requires (N == 2) {
+        return Variable{
+            std::make_shared<detail::MatMulNode<T>>(
                 node_, other.node_)
         };
     }

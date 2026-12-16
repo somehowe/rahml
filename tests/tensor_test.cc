@@ -156,4 +156,28 @@ int main() {
     } catch (const std::invalid_argument &) {
         // (2 x 3) times (2 x 3) is invalid
     }
+
+    // test differentiation through matrix multiplication
+    Variable<double, 2> inputs{batch};
+    Variable<double, 2> params{weights};
+
+    const auto y = inputs.matmul(params);
+    const auto energy = (y * y).sum();
+
+    energy.backward();
+
+    assert(energy.item() == 15);
+
+    const auto &dx = inputs.grad();
+    const auto &dw = params.grad();
+
+    assert(dx(0, 0) == 4 && dx(0, 1) == 4 && dx(0, 2) == 6);
+    assert(dx(1, 0) == 2 && dx(1, 1) == 12 && dx(1, 2) == 8);
+
+    assert(dw(0, 0) == 4 && dw(0, 1) == 2);
+    assert(dw(1, 0) == 2 && dw(1, 1) == 6);
+    assert(dw(2, 0) == 6 && dw(2, 1) == 8);
+
+    std::cout << "last row of dW = [" << dw(2, 0) << ", "
+              << dw(2, 1) << "] (expected [6, 8])\n";
 }
