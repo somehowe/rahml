@@ -7,6 +7,9 @@ import <cstddef>;
 import <span>;
 import <stdexcept>;
 import <vector>;
+import <memory>;
+import <utility>;
+import <unordered_set>;
 
 export namespace rahml::tensor {
 
@@ -146,3 +149,100 @@ public:
 };
 
 } // namespace rahml::tensor
+
+// internal implementation details
+namespace rahml::tensor::detail {
+
+// doesn't need to know template parameters
+struct Node {
+    virtual ~Node() = default;
+    virtual void zero_grad() = 0;
+    virtual void backward_step() = 0;
+    // returns pointers to the nodes that were used to create
+    // the current node
+    virtual std::vector<Node *> inputs() const = 0;
+
+    // push on the dependencies first, so that when we use this to run backprop
+    // it goes in the right order (after reversing it)
+    // wouldn't be possible if node was templated. 
+    void collect(std::unordered_set<Node *> &seen,
+                 std::vector<Node *> &order) {
+        if (!seen.insert(this).second) return;
+
+        for (auto input : inputs()) {
+            input->collect(seen, order);
+        }
+
+        order.push_back(this); // don't push back until all kids got on
+    }
+};
+
+template <std::floating_point T, std::size_t N>
+struct TensorNode : Node { // still abstract
+    Tensor<T, N> data;
+    Tensor<T, N> grad;
+
+    // move value to data and use Tensor constructor with the shape
+    // from value to create that Tensor
+    explicit TensorNode(Tensor<T, N> value)
+        : data{std::move(value)}, grad{data.shape()} {}
+
+    void zero_grad() override {
+        for (T &g : grad.values()) {
+            g = T{}; // to 0
+        }
+    }
+};
+
+// starting point in the computation graph like a weight or bias or input
+// tensor
+template <std::floating_point T, std::size_t N>
+struct TensorLeafNode final : TensorNode<T, N> {
+    // inherit the ctor from the base class (tensorNode)
+    using TensorNode<T, N>::TensorNode;
+
+    // nothing was used to create it
+    std::vector<Node *> inputs() const override {
+        return {};
+    }
+
+    // recieves gradients but has no where to propogate them
+    void backward_step() override {}
+};
+
+// Now elementwise multiplication for tensors
+template <std::floating_point T, std::size_t N>
+struct MulNode final : TensorNode<T, N> {
+    using Ptr = std::shared_ptr<TensorNode<T, N>>;
+
+    Ptr left, right;
+
+    MulNode(Ptr a, Ptr b)
+        : TensorNode<T, N>{a->data * b->data},
+          left{a}, right{b} {}
+
+    std::vector<Node *> inputs() const override {
+        return {left.get(), right.get()};
+    }
+
+    void backward_step() override {
+        // it should be the value of the tensor.
+        // Ex. z = [x, 3] * [4, 2]. ∂L/∂x = ∂L/∂z * 4
+        auto g = this->grad.values(); // get the view of the grads back
+
+        for (std::size_t i = 0; i < g.size(); ++i) {
+            left->grad.values()[i] +=
+                g[i] * right->data.values()[i];
+
+            right->grad.values()[i] +=
+                g[i] * left->data.values()[i];
+        }
+    }
+};
+
+
+
+
+
+
+}
