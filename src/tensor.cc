@@ -131,6 +131,22 @@ public:
         return result;
     }
 
+    // Add corresponding elements directly to the current tensor.
+    // Used to accumulate gradients during backpropagation.
+    Tensor &operator+=(const Tensor &other) {
+        if (shape_ != other.shape_) {
+            throw std::invalid_argument{
+                "tensor shapes must match"
+            };
+        }
+
+        for (std::size_t i = 0; i < numel(); ++i) {
+            data_[i] += other.data_[i];
+        }
+
+        return *this; // allows chaining like a += b += c
+    }
+
     // add up all the elements to get a scalar
     // a tensor will let us attach computation graph info
     Tensor<T, 0> sum() const {
@@ -215,34 +231,56 @@ template <std::floating_point T, std::size_t N>
 struct MulNode final : TensorNode<T, N> {
     using Ptr = std::shared_ptr<TensorNode<T, N>>;
 
-    Ptr left, right;
+    Ptr left, right; // the TensorNodes that created it
 
     MulNode(Ptr a, Ptr b)
         : TensorNode<T, N>{a->data * b->data},
           left{a}, right{b} {}
 
+    // the nodes that were used to create it
     std::vector<Node *> inputs() const override {
         return {left.get(), right.get()};
     }
 
     void backward_step() override {
-        // it should be the value of the tensor.
-        // Ex. z = [x, 3] * [4, 2]. ∂L/∂x = ∂L/∂z * 4
-        auto g = this->grad.values(); // get the view of the grads back
+        // z = left * right (elementwise multiplication)
+        // this->grad holds the incoming gradient dL/dz
 
-        for (std::size_t i = 0; i < g.size(); ++i) {
-            left->grad.values()[i] +=
-                g[i] * right->data.values()[i];
+        // Apply the chain rule:
+        // dL/dleft  = dL/dz * right
+        // dL/dright = dL/dz * left
 
-            right->grad.values()[i] +=
-                g[i] * left->data.values()[i];
+        // Use += because both inputs could refer to the same node.
+        // For example, if z = x * x, both contributions must accumulate
+        // to give dL/dx = 2x * dL/dz.
+        left->grad += right->data * this->grad;
+        right->grad += left->data * this->grad;
+    }
+};
+
+// like sum of [2, 2, 3] to have 7
+template <std::floating_point T, std::size_t N>
+struct SumNode final : TensorNode<T, 0> {
+    using Ptr = std::shared_ptr<TensorNode<T, N>>;
+
+    Ptr input;
+
+    // use our sum function to add up the tensor
+    // explicit prevents implicit conversion from Ptr to SumNode
+    explicit SumNode(Ptr x)
+        : TensorNode<T, 0>{x->data.sum()}, input{x} {}
+
+    std::vector<Node *> inputs() const override {
+        return {input.get()};
+    }
+
+    void backward_step() override {
+        // derivative of anything by itself is just 1, so we just multiply
+        // it by what this class has for its gradient b/c of chain rule
+        for (T &g : input->grad.values()) {
+            g += this->grad();
         }
     }
 };
 
-
-
-
-
-
-}
+} // namespace rahml::tensor::detail
