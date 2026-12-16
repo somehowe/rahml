@@ -180,4 +180,38 @@ int main() {
 
     std::cout << "last row of dW = [" << dw(2, 0) << ", "
               << dw(2, 1) << "] (expected [6, 8])\n";
+    
+
+    // add a bias to each output neuron
+    Tensor<double, 1> b{{2}};
+    b(0) = 1;
+    b(1) = -1;
+
+    Variable<double, 1> bias{b};
+
+    const auto z = y.add_bias(bias);
+    const auto before = (z * z).sum();
+
+    before.backward();
+
+    assert(z.data()(0, 0) == 3 && z.data()(0, 1) == 0);
+    assert(z.data()(1, 0) == 2 && z.data()(1, 1) == 2);
+
+    assert(before.item() == 17);
+
+    // both training examples contribute to the bias
+    assert(bias.grad()(0) == 10 && bias.grad()(1) == 4);
+
+    // gradients should also propagate through matmul
+    assert(params.grad()(2, 0) == 10 && params.grad()(2, 1) == 4);
+
+    std::cout << "bias gradient = [" << bias.grad()(0) << ", "
+              << bias.grad()(1) << "] (expected [10, 4])\n";
+
+    try {
+        (void)y.add_bias(w);
+        assert(false);
+    } catch (const std::invalid_argument &) {
+        // w has three entries but y only has two columns
+    }
 }

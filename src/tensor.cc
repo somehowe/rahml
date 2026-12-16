@@ -341,12 +341,67 @@ struct MatMulNode final : TensorNode<T, 2> {
     void backward_step() override {
         // Y = XW and g is dL/dY
         const auto &g = this->grad;
+        // we transpose because we want it for just one input for that row
 
         // dL/dX = g @ W transpose
         left->grad += g.matmul(right->data.transpose());
 
         // dL/dW = X transpose @ g
         right->grad += left->data.transpose().matmul(g);
+    }
+};
+
+// add the same bias vector to every row of a matrix
+// again only T and not N b/c we expect N = 2
+template <std::floating_point T>
+struct BiasNode final : TensorNode<T, 2> {
+    using Matrix = std::shared_ptr<TensorNode<T, 2>>;
+    using Vector = std::shared_ptr<TensorNode<T, 1>>;
+
+    Matrix input;
+    Vector bias;
+
+    // forwards the data onto TensorNode to put into our data and grad
+    BiasNode(Matrix x, Vector b)
+        : TensorNode<T, 2>{x->data}, input{x}, bias{b} {
+
+        const auto [rows, cols] = this->data.shape();
+
+        // broadcasting the b node to dim 2 basically
+        // Y = WX + b
+        // each output neuron should have one bias
+        if (bias->data.numel() != cols) {
+            throw std::invalid_argument{
+                "expected one bias per column"
+            };
+        }
+
+        // add the bias to each training example
+        for (std::size_t i = 0; i < rows; ++i) {
+            for (std::size_t j = 0; j < cols; ++j) {
+                this->data(i, j) += bias->data(j);
+            }
+        }
+    }
+
+    std::vector<Node *> inputs() const override {
+        return {input.get(), bias.get()};
+    }
+
+    void backward_step() override {
+        // derivative of x + b with respect to x is 1 so we just use chain
+        // rule
+        input->grad += this->grad;
+
+        // every row used the same bias, so add up each column
+        const auto [rows, cols] = this->grad.shape();
+
+        // the bias contributes to multiple
+        for (std::size_t i = 0; i < rows; ++i) {
+            for (std::size_t j = 0; j < cols; ++j) {
+                bias->grad(j) += this->grad(i, j);
+            }
+        }
     }
 };
 
@@ -410,6 +465,15 @@ public:
         return Variable{
             std::make_shared<detail::MatMulNode<T>>(
                 node_, other.node_)
+        };
+    }
+
+    // add a rank-one bias to each row of a matrix
+    Variable add_bias(const Variable<T, 1> &bias) const
+        requires (N == 2) {
+        return Variable{
+            std::make_shared<detail::BiasNode<T>>(
+                node_, bias.node_)
         };
     }
 
