@@ -5,6 +5,7 @@ import <span>;
 import <stdexcept>;
 
 using rahml::tensor::Tensor;
+using rahml::tensor::Variable;
 
 int main() {
     // a scalar has no dimensions but still holds one number
@@ -98,4 +99,35 @@ int main() {
     const auto total = (x * x).sum();
 
     assert(total() == 1764);
+
+
+    // test forward and backward propagation for L = sum(w * w).
+    // since w is used twice, gradients must accumulate to give dL/dw = 2w.
+    // v already contains [1, 2, 3]
+    Variable<double, 1> w{v};
+
+    const auto objective = (w * w).sum();
+
+    objective.backward();
+
+    const auto &g = w.grad();
+
+    assert(objective.item() == 14);
+    assert(g(0) == 2 && g(1) == 4 && g(2) == 6);
+
+    std::cout << "gradient = [" << g(0) << ", " << g(1)
+              << ", " << g(2) << "] (expected [2, 4, 6])\n";
+
+    // a second pass should give the same result
+    objective.backward();
+
+    assert(g(0) == 2 && g(1) == 4 && g(2) == 6);
+
+    // what if we test higher powers:
+    // shared intermediate, d/dw of w^4 is 4*w^3
+    const auto a = w * w;
+
+    (a * a).sum().backward();
+
+    assert(g(0) == 4 && g(1) == 32 && g(2) == 108);
 }

@@ -293,22 +293,28 @@ export namespace rahml::tensor {
 
 template <std::floating_point T, std::size_t N>
 class Variable {
-    // every valid specialization is a friend of this class
+    // we might have to call a private ctor of a different variable
+    // like Variable<float, 2> -> Variable<float, 0> for summing it
+    // so we support arbitrary types
     template <std::floating_point, std::size_t>
     friend class Variable;
 
+    // node with the type
     using TypedNode = detail::TensorNode<T, N>;
     using Leaf = detail::TensorLeafNode<T, N>;
 
-    std::shared_ptr<TypedNode> node_;
+    std::shared_ptr<TypedNode> node_; // contains actuall data and grads
 
+    // used internally when we already have a node like MulNode or sumNode
     explicit Variable(std::shared_ptr<TypedNode> node)
         : node_{std::move(node)} {}
 
 public:
+    // public ctor to create a leafnode from a tensor
     explicit Variable(Tensor<T, N> value)
         : node_{std::make_shared<Leaf>(std::move(value))} {}
 
+    // const ref stops clients from arbitrarly modifying intermediate calc
     const Tensor<T, N> &data() const {
         return node_->data;
     }
@@ -317,4 +323,54 @@ public:
         return node_->grad;
     }
 
-}
+    // Extract the numerical value of a scalar variable (rank 0).
+    // Allows clients to write loss.item() instead of loss.data()().
+    T item() const requires (N == 0) {
+        return node_->data(); // data member and then () is overloaded
+    }
+
+    // Create a multiplication node that stores both operands
+    // so we can propagate gradients back to them later.
+    Variable operator*(const Variable &other) const {
+        return Variable{
+            std::make_shared<detail::MulNode<T, N>>(
+                node_, other.node_)
+        };
+    }
+
+    // Create a sum node that remembers its input.
+    // Summing all elements always produces a scalar,
+    // so we return a rank-zero Variable. b/c if we just wrote Variable it would
+    // just assume that it was the same type as our current one
+    Variable<T, 0> sum() const {
+        return Variable<T, 0>{
+            std::make_shared<detail::SumNode<T, N>>(node_)
+        };
+    }
+
+    // Run backprop starting from a scalar loss.
+    void backward() const requires (N == 0) {
+        // Collect each reachable node once in topological order
+        std::unordered_set<detail::Node *> seen;
+        std::vector<detail::Node *> order;
+
+        node_->collect(seen, order);
+
+        // Clear gradients from previous backward passes so they don't add
+        for (auto node : order) {
+            node->zero_grad();
+        }
+
+        // derivative of itself is 1
+        node_->grad() = T{1};
+
+        // traverse in reverse so each node gets all gradients before
+        // propogating to inputs
+        for (auto it = order.rbegin(); it != order.rend(); ++it) {
+            (*it)->backward_step();
+        }
+    }
+
+};
+
+} // namespace rahml::tensor
