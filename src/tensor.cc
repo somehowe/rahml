@@ -440,6 +440,63 @@ struct TanhNode final : TensorNode<T, N> {
     }
 };
 
+// converts words into vectors that the neural net can understand
+template <std::floating_point T>
+struct EmbeddingNode final : TensorNode<T, 2> {
+    using Ptr = std::shared_ptr<TensorNode<T, 2>>;
+
+    Ptr table;
+    std::vector<std::size_t> ids;
+
+    // take sequence of word ids, retrieve embeddings, and combine into matrix
+    static Tensor<T, 2> lookup(const Tensor<T, 2> &weights, // embedding
+                               std::span<const std::size_t> words, // ids
+                               std::size_t context) { // # of words/training ex
+        if (context == 0 || words.empty() || words.size() % context != 0) {
+            throw std::invalid_argument{"expected complete contexts"};
+        }
+
+        // width is number of numbers used to represent a word
+        const auto width = weights.shape()[1];
+        // width * context can't be too big as it will be the width of one
+        // row
+        if (context > std::numeric_limits<std::size_t>::max() / width) {
+            throw std::length_error{"context too wide"};
+        }
+
+        Tensor<T, 2> result{{words.size() / context, context * width}};
+
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            for (std::size_t j = 0; j < width; ++j) {
+                // transferring them over to this vector, which already
+                // has the right shape
+                result.values()[i * width + j] = weights(words[i], j);
+            }
+        }
+        return result;
+    }
+
+    EmbeddingNode(Ptr w, std::span<const std::size_t> words,
+                  std::size_t context)
+        : TensorNode<T, 2>{lookup(w->data, words, context)},
+          table{w}, ids{words.begin(), words.end()} {}
+
+    std::vector<Node *> inputs() const override {
+        return {table.get()};
+    }
+
+    void backward_step() override {
+        const auto width = table->data.shape()[1];
+        const auto g = this->grad.values();
+
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            for (std::size_t j = 0; j < width; ++j) {
+                table->grad(ids[i], j) += g[i * width + j];
+            }
+        }
+    }
+};
+
 } // namespace rahml::tensor::detail
 
 
@@ -549,6 +606,22 @@ public:
         // propogating to inputs
         for (auto it = order.rbegin(); it != order.rend(); ++it) {
             (*it)->backward_step();
+        }
+    }
+
+    // call once per parameter after backward()
+    void step(T rate) {
+        if (!node_->inputs().empty()) {
+            throw std::logic_error{
+                "only leaf variables can be updated"
+            };
+        }
+
+        auto values = node_->data.values();
+        const auto g = node_->grad.values();
+
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            values[i] -= rate * g[i]; // perform update
         }
     }
 

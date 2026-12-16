@@ -258,4 +258,30 @@ int main() {
                   << ", derivative = " << x.grad()(1)
                   << " (expected 0.964028, 0.0706508)\n";
     }
+
+
+    {
+        Tensor<double, 2> data{{3, 1}};
+        data(1, 0) = 5;
+        data(2, 0) = 9;
+
+        Variable<double, 2> table{data};
+
+        const std::size_t ids[]{1, 2, 1, 0};
+
+        const auto x = table.embedding(ids, 2);
+
+        assert(x.data()(0, 0) == 5);
+        assert(x.data()(0, 1) == 9);
+
+        x.sum().backward();
+
+        // word 1 appeared twice
+        assert(table.grad()(1, 0) == 2);
+
+        table.step(0.5);
+
+        // 5 - 0.5 * 2 = 4
+        assert(table.data()(1, 0) == 4);
+    }
 }
