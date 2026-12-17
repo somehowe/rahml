@@ -292,4 +292,22 @@ int main() {
         // 5 - 0.5 * 2 = 4
         assert(table.data()(1, 0) == 4);
     }
+
+    // equal scores give each word probability 1/2
+    {
+        Tensor<double, 2> data{{2, 2}};
+        for (double &v : data.values()) v = 1000;
+
+        Variable<double, 2> scores{data};
+        const std::size_t targets[]{0, 1};
+        const auto loss = scores.cross_entropy(targets);
+        loss.backward();
+
+        assert(std::abs(loss.item() - std::log(2.0)) < 1e-10);
+        assert(scores.grad()(0, 0) == -0.25);
+        assert(scores.grad()(1, 0) == 0.25);
+
+        std::cout << "equal scores, loss = " << loss.item()
+                  << " (expected 0.693147)\n";
+    }
 }

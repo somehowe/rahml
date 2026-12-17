@@ -501,6 +501,86 @@ struct EmbeddingNode final : TensorNode<T, 2> {
     }
 };
 
+
+// calculate the average cross-entropy loss of a batch
+template <std::floating_point T>
+struct CrossEntropyNode final : TensorNode<T, 0> {
+    using Ptr = std::shared_ptr<TensorNode<T, 2>>;
+
+    Ptr input; // to node containing the logits
+    Tensor<T, 2> delta; // derivatives for each training example (b/c 
+    // our base class is TensorNode<T, 0>)
+
+    CrossEntropyNode(Ptr x, std::span<const std::size_t> targets)
+        : TensorNode<T, 0>{Tensor<T, 0>{{}}},
+          input{x}, delta{x->data.shape()} {
+
+        const auto [rows, cols] = x->data.shape();
+
+        // each training example should have one correct answer
+        if (targets.size() != rows) {
+            throw std::invalid_argument{
+                "expected one target per row"
+            };
+        }
+
+        T total{};
+
+        for (std::size_t i = 0; i < rows; ++i) {
+            const auto target = targets[i];
+
+            if (target >= cols) {
+                throw std::out_of_range{"invalid target"};
+            }
+
+            // get the scores and derivatives for this example
+            const auto row = x->data.values().subspan(i * cols, cols);
+            auto d = delta.values().subspan(i * cols, cols);
+
+            // find the highest score
+            T peak = row[0];
+
+            for (T score : row) {
+                if (score > peak) peak = score;
+            }
+
+            // subtract the maximum to prevent overflow
+            T sum{};
+
+            for (std::size_t j = 0; j < cols; ++j) {
+                d[j] = std::exp(row[j] - peak);
+                sum += d[j];
+            }
+
+            // negative log probability of the correct word
+            total += (peak - row[target]) + std::log(sum);
+
+            // normalize to get probabilities
+            for (T &p : d) p /= sum;
+
+            // derivative of cross-entropy
+            d[target] -= T{1};
+        }
+
+        this->data() = total / rows;
+    }
+
+    std::vector<Node *> inputs() const override {
+        return {input.get()};
+    }
+
+    void backward_step() override {
+        // divide by batch size since we averaged the losses
+        const T scale = this->grad() / delta.shape()[0];
+
+        auto dx = input->grad.values();
+
+        for (std::size_t i = 0; i < dx.size(); ++i) {
+            dx[i] += scale * delta.values()[i];
+        }
+    }
+};
+
 } // namespace rahml::tensor::detail
 
 
@@ -587,6 +667,13 @@ public:
         return Variable{
             std::make_shared<detail::EmbeddingNode<T>>(
                 node_, ids, context)
+        };
+    }
+
+    Variable<T, 0> cross_entropy(std::span<const std::size_t> targets) const
+        requires (N == 2) {
+        return Variable<T, 0>{
+            std::make_shared<detail::CrossEntropyNode<T>>(node_, targets)
         };
     }
 
