@@ -1,12 +1,39 @@
 # rahml: a small neural network library in C++20
 [![Build and demo](https://github.com/somehowe/rahml/actions/workflows/ci.yml/badge.svg)](https://github.com/somehowe/rahml/actions/workflows/ci.yml)
 
-[What I am building](docs/proposal.md) & [Example Client](examples/two_output_regression.cc)
+[Design and UML](docs/design.pdf) · [Demo guide](docs/demo.md) · [Example client](examples/two_output_regression.cc) · [Original proposal](docs/proposal.md)
 
 rahml is a small C++20 neural network library that I am building from scratch.
 It supports scalar automatic differentiation, fully connected layers, Tanh
 and ReLU. You can train a model on CSV data using full-batch or mini-batch
 SGD, save its weights and load them later to make predictions.
+I also implemented automatic differentiation for n-dimensional
+tensors and used it to train a small word predictor.
+
+## Word prediction
+
+```bash
+make words
+./build/words cats
+./build/words --sample --seed 42 cats
+./build/words --sample --seed 7 cats
+```
+
+`make words` trains on [sixteen sentences](examples/phrases.txt) and
+checks four held-out prompts against a word-frequency baseline.
+With a prompt, the model uses the last three words to rank the next
+tokens. For `cats`, the top two are `say` (50.38%) and `eat` (46.52%).
+
+By default the model takes the most likely token at each step.
+`--sample` draws from the full distribution, including the stop token
+`<end>`. Changing the sampling seed leaves the initial top five unchanged.
+Omit `--seed` for a fresh draw. Each run retrains the model.
+
+To train on rahml's source code and start with a comment marker, run
+
+```bash
+cat src/*.cc examples/*.cc tests/*.cc | ./build/words --code --sample --seed 42 //
+```
 
 ## Linear regression demo
 
