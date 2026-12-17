@@ -4,9 +4,9 @@ CXXFLAGS := -std=c++20 -fmodules-ts -Wall -Wextra -Wpedantic -g
 RAHML_OBJS := build/rahml.o build/autograd.o build/layers.o build/training.o \
 			  build/csv.o build/weights.o build/trace.o
 
-.PHONY: all run clean test regression xor predict client
+.PHONY: all run clean test regression xor predict client words
 
-all: build/demo build/tensor.o
+all: build/demo build/tensor.o build/words
 
 build:
 	mkdir -p build
@@ -23,6 +23,9 @@ build/tensor.o: src/tensor.cc build/headers.stamp
 
 build/tensor_test: tests/tensor_test.cc build/tensor.o
 	$(CXX) $(CXXFLAGS) $^ -o $@
+
+build/words: examples/words.cc build/tensor.o
+	$(CXX) $(CXXFLAGS) -O2 $^ -o $@
 
 build/rahml.o: src/rahml.cc build/headers.stamp
 	$(CXX) $(CXXFLAGS) -c src/rahml.cc -o build/rahml.o
@@ -62,6 +65,9 @@ build/client: examples/two_output_regression.cc $(RAHML_OBJS)
 
 build/xor: examples/xor.cc $(RAHML_OBJS)
 	$(CXX) $(CXXFLAGS) $^ -o $@
+
+words: build/words
+	./build/words
 
 xor: build/xor
 	./build/xor
