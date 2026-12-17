@@ -3,9 +3,9 @@ import <iostream>;
 import <string>;
 
 int main(int argc, char *argv[]) {
-    // Demonstrate gradient accumulation and constant values.
-    // f(x) = x^2 + c*x^2, where x = 3 and c = 2 is a constant.
-    // Expect f(x) = 27, x.grad() = 18, and c.grad() = 0.
+    // demonstrate gradient accumulation and constant values
+    // f(x) = x^2 + c*x^2, where x = 3 and c = 2 is a constant
+    // Expect f(x) = 27, x.grad() = 18, and c.grad() = 0
     //
     // --graph displays the computational graph as text.
     // --dot outputs the graph in Graphviz DOT format.
