@@ -971,6 +971,7 @@ int main() {
 
         check_weights();
     }
+
     // a shared node should be printed once but keep both input edges
     {
         Value x{3.0};
